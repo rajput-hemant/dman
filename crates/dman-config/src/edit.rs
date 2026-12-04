@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, Value};
+use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike, Value};
 
 use crate::{ConfigError, Paths, fsutil};
 
@@ -40,19 +40,22 @@ impl ConfigDoc {
     }
 
     /// Set the value at `path` (e.g. `["ui", "mouse"]`), creating intermediate
-    /// tables as needed. Comments attached to an existing value are kept.
+    /// tables as needed. Both `[section]` tables and inline tables
+    /// (`daemon = { kind = "remote", ... }`) are walked into. Comments attached
+    /// to an existing value are kept.
     pub fn set(&mut self, path: &[&str], value: impl Into<Value>) -> Result<(), ConfigError> {
         let bad = || ConfigError::BadPath(path.join("."));
         let (last, parents) = path.split_last().ok_or_else(bad)?;
-        let mut table: &mut Table = self.doc.as_table_mut();
+        let mut table: &mut dyn TableLike = self.doc.as_table_mut();
         for key in parents {
-            let item = table
-                .entry(key)
-                .or_insert_with(|| Item::Table(Table::new()));
-            table = match item {
-                Item::Table(t) => t,
-                _ => return Err(bad()),
-            };
+            if table.get(key).is_none() {
+                // Inside an inline table this becomes an inline table too.
+                table.insert(key, Item::Table(Table::new()));
+            }
+            table = table
+                .get_mut(key)
+                .and_then(Item::as_table_like_mut)
+                .ok_or_else(bad)?;
         }
         let mut new: Value = value.into();
         if let Some(Item::Value(old)) = table.get(last) {
@@ -60,7 +63,12 @@ impl ConfigDoc {
         }
         // Assign through the existing slot so the key's own decor (leading
         // comments) is kept.
-        table[*last] = Item::Value(new);
+        match table.get_mut(last) {
+            Some(slot) => *slot = Item::Value(new),
+            None => {
+                table.insert(last, Item::Value(new));
+            }
+        }
         Ok(())
     }
 
@@ -104,11 +112,10 @@ impl ConfigDoc {
     pub fn remove(&mut self, path: &[&str]) -> Result<bool, ConfigError> {
         let bad = || ConfigError::BadPath(path.join("."));
         let (last, parents) = path.split_last().ok_or_else(bad)?;
-        let mut table: &mut Table = self.doc.as_table_mut();
+        let mut table: &mut dyn TableLike = self.doc.as_table_mut();
         for key in parents {
             table = match table.get_mut(key) {
-                Some(Item::Table(t)) => t,
-                Some(_) => return Err(bad()),
+                Some(item) => item.as_table_like_mut().ok_or_else(bad)?,
                 None => return Ok(false),
             };
         }
@@ -251,6 +258,41 @@ fn to_edit_table(t: &toml::Table) -> Result<Table, ConfigError> {
 mod tests {
     use super::*;
     use crate::Config;
+
+    #[test]
+    fn keys_inside_inline_tables_can_be_set_and_removed() {
+        // The documented way to write a remote profile.
+        let text = "# remote\ndefault_profile = \"work\"\n[profiles.work]\ndaemon = { kind = \"remote\", url = \"wss://old:6810\", secret_ref = \"work\" } # vpn\n";
+        let mut doc = ConfigDoc::parse(text, "c.toml").unwrap();
+        let cfg = doc
+            .set_checked(&["profiles", "work", "daemon", "url"], "wss://new:6810")
+            .unwrap();
+        let out = doc.to_string_lossy();
+        assert!(out.contains("url = \"wss://new:6810\""), "{out}");
+        assert!(out.contains("secret_ref = \"work\" } # vpn"), "{out}");
+        assert!(out.starts_with("# remote\n"), "{out}");
+        assert!(format!("{:?}", cfg.profiles).contains("wss://new:6810"));
+        doc.set_checked(
+            &["profiles", "work", "daemon", "insecure_skip_verify"],
+            "true",
+        )
+        .unwrap();
+        assert!(
+            doc.to_string_lossy()
+                .contains("insecure_skip_verify = true")
+        );
+        assert!(
+            doc.remove(&["profiles", "work", "daemon", "insecure_skip_verify"])
+                .unwrap()
+        );
+        assert!(!doc.to_string_lossy().contains("insecure_skip_verify"));
+        // A list of tables is still not walked into.
+        let mut doc = ConfigDoc::parse("[[schedule]]\nfrom = \"01:00\"\n", "c.toml").unwrap();
+        assert!(matches!(
+            doc.set(&["schedule", "from"], "02:00"),
+            Err(ConfigError::BadPath(_))
+        ));
+    }
 
     #[test]
     fn set_checked_validates_before_changing_anything() {

@@ -36,6 +36,8 @@ daemon = { kind = "remote", url = "wss://host.example:6810", secret_ref = "work"
 ```
 
 Then `dman --profile work list` (or set `DMAN_PROFILE=work`).
+Change one field later without an editor, for example
+`dman config set profiles.work.daemon.url wss://new.example:6810`.
 
 `dman add ./x.torrent` against a remote profile reads the file on the machine where you run
 the command and uploads its content, so it works the same as for a local daemon. Plain

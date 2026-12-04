@@ -28,6 +28,10 @@ new trackers are added to the existing job.
 | Windows | Registry keys under `HKEY_CURRENT_USER\Software\Classes` |
 | macOS | Manual: `install` prints the steps |
 
+The registered command uses a path that survives upgrades: the `dman` found on `PATH` when it
+is the same program (Homebrew's `bin/dman`), otherwise the path dman was started from
+(Scoop's `apps\dman\current`), never a version-numbered directory.
+
 - **Linux**: `install` writes `~/.local/share/applications/dman-handler.desktop`
   (`$XDG_DATA_HOME` is honoured) for `x-scheme-handler/magnet` and `application/x-bittorrent`,
   makes it the default with `xdg-mime default`, and runs `update-desktop-database` when it is

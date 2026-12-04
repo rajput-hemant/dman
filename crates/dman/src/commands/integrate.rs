@@ -256,10 +256,46 @@ fn xdg_default(mime: &str) -> Option<String> {
     tool("xdg-mime", &["query", "default", mime]).filter(|s| !s.is_empty())
 }
 
+/// The executable path to register. Package managers keep the real binary in a
+/// versioned directory (Homebrew's `Cellar/dman/<version>`, Scoop's
+/// `apps\dman\<version>`) that an upgrade removes, so the stable name is used:
+/// the `dman` on `PATH` when it is this same file (Homebrew's `bin/dman` link),
+/// else the path the process was started by (Scoop's `current` junction), never
+/// the resolved target.
 fn this_exe() -> Result<PathBuf, CliError> {
     let exe = std::env::current_exe()
         .map_err(|e| CliError::general(format!("cannot find the dman executable: {e}")))?;
-    Ok(std::fs::canonicalize(&exe).unwrap_or(exe))
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    Ok(stable_exe(&exe, &path))
+}
+
+/// See [`this_exe`]: the first `PATH` entry that resolves to the same file as
+/// `exe`, else `exe` itself, without Windows' `\\?\` prefix.
+fn stable_exe(exe: &Path, path_var: &std::ffi::OsStr) -> PathBuf {
+    let real = std::fs::canonicalize(exe).ok();
+    let on_path = exe.file_name().and_then(|name| {
+        std::env::split_paths(path_var)
+            .filter(|dir| dir.is_absolute())
+            .map(|dir| dir.join(name))
+            .find(|cand| real.is_some() && std::fs::canonicalize(cand).ok() == real)
+    });
+    strip_verbatim(on_path.as_deref().unwrap_or(exe))
+}
+
+/// Removes Windows' `\\?\` (verbatim) prefix, which other programs reading the
+/// registered command do not all understand. `\\?\UNC\server\share` becomes
+/// `\\server\share`.
+fn strip_verbatim(p: &Path) -> PathBuf {
+    let Some(s) = p.to_str() else {
+        return p.to_path_buf();
+    };
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        p.to_path_buf()
+    }
 }
 
 fn linux(cmd: IntegrateCmd, json: bool) -> Result<i32, CliError> {
@@ -637,6 +673,44 @@ mod tests {
         assert!(!is_our_windows_command(
             r#"    (Default)    REG_SZ    "C:\qBittorrent\qbittorrent.exe" "%1""#
         ));
+    }
+
+    #[test]
+    fn verbatim_prefix_is_stripped() {
+        assert_eq!(
+            strip_verbatim(Path::new(r"\\?\C:\scoop\apps\dman\current\dman.exe")),
+            PathBuf::from(r"C:\scoop\apps\dman\current\dman.exe")
+        );
+        assert_eq!(
+            strip_verbatim(Path::new(r"\\?\UNC\nas\tools\dman.exe")),
+            PathBuf::from(r"\\nas\tools\dman.exe")
+        );
+        assert_eq!(
+            strip_verbatim(Path::new("/usr/bin/dman")),
+            PathBuf::from("/usr/bin/dman")
+        );
+    }
+
+    /// Homebrew layout: `bin/dman` links to `Cellar/dman/<version>/bin/dman`, which
+    /// an upgrade removes; the link is what must be registered.
+    #[cfg(unix)]
+    #[test]
+    fn registers_the_path_link_not_the_versioned_binary() {
+        let d = tempfile::tempdir().unwrap();
+        let cellar = d.path().join("Cellar/dman/0.4.0/bin");
+        let bin = d.path().join("bin");
+        std::fs::create_dir_all(&cellar).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        let real = cellar.join("dman");
+        std::fs::write(&real, "").unwrap();
+        std::os::unix::fs::symlink(&real, bin.join("dman")).unwrap();
+        let other = d.path().join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        let path = std::env::join_paths([&other, &bin]).unwrap();
+        assert_eq!(stable_exe(&real, &path), bin.join("dman"));
+        // No matching PATH entry: the path as started, unresolved.
+        let path = std::env::join_paths([&other]).unwrap();
+        assert_eq!(stable_exe(&real, &path), real);
     }
 
     #[test]

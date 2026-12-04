@@ -1254,6 +1254,17 @@ mod tests {
         }
     }
 
+    /// The registered handlers pass `--` so a link that starts with `-` is never a flag.
+    #[test]
+    fn handle_takes_a_dash_link_after_double_dash() {
+        let cli = parse(&["handle", "--", "--profile=evil"]).unwrap();
+        assert!(cli.profile.is_none());
+        match cli.command {
+            Some(Command::Handle(a)) => assert_eq!(a.sources, ["--profile=evil"]),
+            other => panic!("not a handle: {other:?}"),
+        }
+    }
+
     #[test]
     fn probe_plan_flags_need_plan() {
         match parse(&["probe", "https://e.com/v", "--plan", "--quality", "720p"])

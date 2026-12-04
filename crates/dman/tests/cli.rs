@@ -745,7 +745,7 @@ fn integrate_installs_status_and_uninstalls_only_its_file() {
         .stdout(predicate::str::contains("xdg-mime is not available"));
     let entry = std::fs::read_to_string(&file).unwrap();
     assert!(entry.contains("x-scheme-handler/magnet"), "{entry}");
-    assert!(entry.contains(" handle %u"), "{entry}");
+    assert!(entry.contains(" handle -- %u"), "{entry}");
     let out = run(&["--json", "integrate", "status"]).output().unwrap();
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["installed"], true, "{v}");

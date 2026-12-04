@@ -158,7 +158,7 @@ pub fn desktop_entry(exe: &Path) -> String {
          Name=dman\n\
          GenericName=Download Manager\n\
          Comment=Add magnet links and .torrent files to dman\n\
-         Exec={} handle %u\n\
+         Exec={} handle -- %u\n\
          Terminal=false\n\
          NoDisplay=true\n\
          MimeType={};\n\
@@ -394,11 +394,11 @@ itself from the command line. To hand magnet links to dman, make a tiny app:
      named \"dman handler\" (File > Export > File Format: Application):
 
        on open location theURL
-         do shell script \"DMAN handle \" & quoted form of theURL
+         do shell script \"DMAN handle -- \" & quoted form of theURL
        end open location
        on open theFiles
          repeat with f in theFiles
-           do shell script \"DMAN handle \" & quoted form of POSIX path of f
+           do shell script \"DMAN handle -- \" & quoted form of POSIX path of f
          end repeat
        end open
 
@@ -448,7 +448,7 @@ const WIN_EXT: &str = r"HKCU\Software\Classes\.torrent";
 
 /// The command line Windows runs for a magnet link or `.torrent` file.
 pub fn windows_open_command(exe: &Path) -> String {
-    format!("\"{}\" handle \"%1\"", exe.display())
+    format!("\"{}\" handle -- \"%1\"", exe.display())
 }
 
 /// The `reg.exe` invocations of `install`.
@@ -474,10 +474,12 @@ pub fn windows_install_commands(exe: &Path) -> Vec<Vec<String>> {
     ]
 }
 
-/// Whether a registered open command is dman's (`... dman... handle "%1"`).
+/// Whether a registered open command is dman's (`... dman... handle -- "%1"`, or
+/// `handle "%1"` as older versions registered it).
 pub fn is_our_windows_command(query_output: &str) -> bool {
     let lower = query_output.to_ascii_lowercase();
-    lower.contains("dman") && lower.contains(" handle \"%1\"")
+    lower.contains("dman")
+        && (lower.contains(" handle -- \"%1\"") || lower.contains(" handle \"%1\""))
 }
 
 fn reg(args: &[&str]) -> Option<String> {
@@ -607,7 +609,7 @@ mod tests {
     #[test]
     fn desktop_entry_registers_both_types_and_is_recognised() {
         let e = desktop_entry(Path::new("/usr/bin/dman"));
-        assert!(e.contains("Exec=/usr/bin/dman handle %u\n"), "{e}");
+        assert!(e.contains("Exec=/usr/bin/dman handle -- %u\n"), "{e}");
         assert!(e.contains("MimeType=x-scheme-handler/magnet;application/x-bittorrent;\n"));
         assert!(is_ours(&e));
         assert!(!is_ours("[Desktop Entry]\nName=Other\n"));
@@ -655,7 +657,7 @@ mod tests {
         let exe = Path::new(r"C:\Tools\dman.exe");
         assert_eq!(
             windows_open_command(exe),
-            r#""C:\Tools\dman.exe" handle "%1""#
+            r#""C:\Tools\dman.exe" handle -- "%1""#
         );
         let cmds = windows_install_commands(exe);
         assert!(
@@ -667,6 +669,9 @@ mod tests {
                 .all(|c| c[1].starts_with(r"HKCU\Software\Classes\"))
         );
         assert!(cmds.iter().any(|c| c.contains(&"URL Protocol".to_owned())));
+        assert!(is_our_windows_command(
+            r#"    (Default)    REG_SZ    "C:\Tools\dman.exe" handle -- "%1""#
+        ));
         assert!(is_our_windows_command(
             r#"    (Default)    REG_SZ    "C:\Tools\dman.exe" handle "%1""#
         ));

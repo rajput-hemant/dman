@@ -39,7 +39,7 @@ is the same program (Homebrew's `bin/dman`), otherwise the path dman was started
   settings. `uninstall` deletes that file only if its content shows dman wrote it; your
   `mimeapps.list` is left alone, so pick another default afterwards if you like.
 - **Windows**: `install` writes, with `reg.exe`, the keys `magnet` (`URL Protocol`, command
-  `"<path>\dman.exe" handle "%1"`), `dman.torrent` (the same command) and the default value of
+  `"<path>\dman.exe" handle -- "%1"`), `dman.torrent` (the same command) and the default value of
   `.torrent` = `dman.torrent`. `uninstall` deletes those keys only when their command is
   dman's.
 - **macOS**: a URL scheme can only be registered by an application bundle, so dman does not

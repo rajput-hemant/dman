@@ -327,10 +327,16 @@ pub async fn bulk(State(st): St, Extension(c): Extension<Ctx>, h: HeaderMap, p: 
         Err(e) => return fail_rpc(&st, &c, &h, &e).await,
     };
     let failed = v.failed.len();
+    let done = n.saturating_sub(failed);
     if !is_htmx(&h) {
+        // Without JavaScript a redirect can only carry a success code, so a
+        // failure gets the error page instead of a false "done".
+        if let Some(f) = batch_failure(&v) {
+            let msg = format!("{verb} {done} of {n} downloads; {failed} could not be changed: {f}");
+            return fail(&st, &c, &h, StatusCode::CONFLICT, &msg).await;
+        }
         return redirect(&format!("{}/?done={code}", st.base));
     }
-    let done = n.saturating_sub(failed);
     let mut toasts = vec![views::toast(
         "ok",
         &format!(

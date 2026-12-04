@@ -241,6 +241,20 @@ impl Backend for Fake {
                     probe["error"].as_str().unwrap(),
                 )),
                 "video.probe" => Ok(probe),
+                // Job 3 is removed: it cannot be paused.
+                "jobs.pause"
+                    if params["ids"]
+                        .as_array()
+                        .is_some_and(|a| a.contains(&json!(3))) =>
+                {
+                    ok(BatchResult {
+                        ok: vec![],
+                        failed: vec![dman_proto::method::BatchFailure {
+                            id: JobId(3),
+                            error: RpcError::refused("job 3 cannot be paused"),
+                        }],
+                    })
+                }
                 "jobs.remove" if refuse_remove => Err(RpcError::new(
                     dman_proto::ErrorCode::Refused,
                     "the folder is read-only",
@@ -1220,6 +1234,15 @@ async fn bulk_actions_take_the_selected_ids() {
     .await;
     assert!(r.body.contains("Tick one or more downloads first"));
     assert_eq!(fake.calls("jobs.pause").len(), 1);
+    // Without JavaScript a failure is shown, not a "Paused." redirect.
+    let r = send(&app, post_form("/jobs/bulk", &t, "action=pause&ids=3")).await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    assert!(
+        r.body
+            .contains("could not be changed: job 3 cannot be paused"),
+        "{}",
+        r.body
+    );
     // Bulk remove: confirmation lists the (escaped) names, then removes all.
     let r = send(&app, hx(get("/jobs/bulk/remove?ids=1&ids=2"), "modal-body")).await;
     assert!(

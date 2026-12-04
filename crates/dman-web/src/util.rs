@@ -1,14 +1,12 @@
 //! Small formatters and parsers for form fields and timestamps. Sizes, speeds
 //! and ETAs live in `dman_proto::fmt`.
 
-/// A rate as typed into a form: `""` for no limit, else `2M`, `500K` or bytes.
+/// A rate as typed into a form: `""` for no limit, else `2MiB`, `500KiB` or
+/// bytes, which [`parse_rate`] reads back to the same value.
 pub fn rate_input(n: u64) -> String {
-    const K: u64 = 1024;
     match n {
         0 => String::new(),
-        n if n % (K * K) == 0 => format!("{}M", n / (K * K)),
-        n if n % K == 0 => format!("{}K", n / K),
-        n => n.to_string(),
+        n => dman_config::format_bytes(n),
     }
 }
 
@@ -33,26 +31,11 @@ pub fn timestamp(t: i64) -> String {
     )
 }
 
-/// Parses `500K`, `2M`, `1.5G`, `1024` (bytes), `0` / `unlimited` (= 0).
-/// Returns `None` for garbage.
+/// Parses a speed limit (`500KiB`, `2M`, `1.5 GiB/s`, `1024`, `0` / `unlimited`
+/// = 0) with the parser every client and the config file share, so `K` is 1000
+/// and `KiB` 1024 everywhere. Returns `None` for garbage.
 pub fn parse_rate(s: &str) -> Option<u64> {
-    let s = s.trim().to_ascii_lowercase();
-    if s == "unlimited" || s == "none" {
-        return Some(0);
-    }
-    let s = s.trim_end_matches("/s").trim_end_matches('b');
-    let s = s.trim_end_matches('i');
-    let (num, mult) = match s.chars().last()? {
-        'k' => (&s[..s.len() - 1], 1024.0),
-        'm' => (&s[..s.len() - 1], 1024.0 * 1024.0),
-        'g' => (&s[..s.len() - 1], 1024.0 * 1024.0 * 1024.0),
-        _ => (s, 1.0),
-    };
-    let v: f64 = num.trim().parse().ok()?;
-    if !v.is_finite() || v < 0.0 {
-        return None;
-    }
-    Some((v * mult) as u64)
+    dman_config::parse_rate(s).ok()
 }
 
 #[cfg(test)]
@@ -62,8 +45,8 @@ mod tests {
     #[test]
     fn formats() {
         assert_eq!(rate_input(0), "");
-        assert_eq!(rate_input(2 * 1024 * 1024), "2M");
-        assert_eq!(rate_input(512_000), "500K");
+        assert_eq!(rate_input(2 * 1024 * 1024), "2MiB");
+        assert_eq!(rate_input(512_000), "500KiB");
         assert_eq!(rate_input(1000), "1000");
         assert_eq!(timestamp(0), "1970-01-01 00:00");
         assert_eq!(timestamp(1_700_000_000), "2023-11-14 22:13");
@@ -71,8 +54,12 @@ mod tests {
 
     #[test]
     fn rates() {
-        assert_eq!(parse_rate("500K"), Some(512_000));
-        assert_eq!(parse_rate("2m"), Some(2 * 1024 * 1024));
+        assert_eq!(parse_rate("500K"), Some(500_000));
+        assert_eq!(parse_rate("500KiB"), Some(512_000));
+        assert_eq!(parse_rate("2m"), Some(2_000_000));
+        for n in [512_000, 2 << 20, 1_500_000] {
+            assert_eq!(parse_rate(&rate_input(n)), Some(n));
+        }
         assert_eq!(parse_rate("0"), Some(0));
         assert_eq!(parse_rate("unlimited"), Some(0));
         assert_eq!(parse_rate("1.5 MiB/s"), Some(1_572_864));

@@ -638,7 +638,7 @@ async fn actions_call_the_backend() {
     );
     send(
         &app,
-        post_form("/jobs/2/limits", &t, "download=500K&upload=0"),
+        post_form("/jobs/2/limits", &t, "download=500KiB&upload=0"),
     )
     .await;
     assert_eq!(
@@ -652,7 +652,7 @@ async fn actions_call_the_backend() {
         post_form(
             "/settings/limits",
             &t,
-            "download=2M&upload=&max_concurrent=4",
+            "download=2MiB&upload=&max_concurrent=4",
         ),
     )
     .await;
@@ -1092,7 +1092,7 @@ async fn add_accepts_a_download_limit() {
         post_form(
             "/add",
             &t,
-            "uris=https%3A%2F%2Fe.org%2Fa&download_limit=500K",
+            "uris=https%3A%2F%2Fe.org%2Fa&download_limit=500KiB",
         ),
     )
     .await;

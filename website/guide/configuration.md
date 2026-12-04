@@ -74,6 +74,9 @@ add, remove and read downloads. To use or rotate a token, see [Remote use](./rem
 
 - `dman limit --download 5MiB` sets the global speed limits; per-download limits are set at
   `dman add --max-download-limit 2MiB` or `dman set 12 --max-download-limit 1MiB`.
+  A speed reads the same in the config file, the CLI, the TUI and the web UI: `K`, `M` and `G`
+  are powers of 1000 (`500K` = 500,000 bytes/s), `KiB`, `MiB` and `GiB` powers of 1024, and
+  `0` (or `unlimited`) means no limit.
 - `dman max-concurrent 5` sets how many downloads run at once.
 - `[[schedule]]` tables in `config.toml` define windows in local time that run with their own
   limits or pause everything; `dman schedule` shows the windows, the active one and the next

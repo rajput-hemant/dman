@@ -2040,18 +2040,18 @@ fn option_edit_sends_set_options() {
     let mut s = state();
     open_detail(&mut s, 1);
     key(&mut s, '6');
-    // Row 2 is max_download_limit (prefilled "2M").
+    // Row 2 is max_download_limit (prefilled "2MiB").
     key(&mut s, 'j');
     key(&mut s, 'j');
     assert!(code(&mut s, KeyCode::Enter).is_empty());
     let Some(Modal::Prompt(p)) = &s.modal else {
         panic!("no prompt: {:?}", s.modal);
     };
-    assert_eq!(p.input.text(), "2M");
-    for _ in 0..2 {
+    assert_eq!(p.input.text(), "2MiB");
+    for _ in 0..4 {
         code(&mut s, KeyCode::Backspace);
     }
-    typed(&mut s, "500K");
+    typed(&mut s, "500KiB");
     let cmds = code(&mut s, KeyCode::Enter);
     assert_eq!(
         cmds,
@@ -2076,7 +2076,7 @@ fn option_edit_rejects_bad_input_and_read_only_rows() {
     code(&mut s, KeyCode::Enter);
     typed(&mut s, "x");
     assert!(code(&mut s, KeyCode::Enter).is_empty());
-    assert!(status_text(&s).contains("not a size"));
+    assert!(status_text(&s).contains("not a speed"));
     // select_files (row 4) is read-only.
     key(&mut s, 'j');
     key(&mut s, 'j');

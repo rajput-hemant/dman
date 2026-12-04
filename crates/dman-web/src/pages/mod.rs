@@ -183,7 +183,9 @@ pub fn changed_rate(p: &Pairs, field: &str) -> Result<Option<u64>, String> {
 /// A speed typed into a form, or the message to show next to the field.
 pub fn rate(v: &str) -> Result<u64, String> {
     util::parse_rate(v).ok_or_else(|| {
-        format!("\u{201c}{v}\u{201d} is not a speed. Use a number with K, M or G, e.g. 500K.")
+        format!(
+            "\u{201c}{v}\u{201d} is not a speed. Use a number with KiB, MiB or GiB, e.g. 500KiB."
+        )
     })
 }
 

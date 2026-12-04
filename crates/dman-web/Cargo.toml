@@ -13,6 +13,8 @@ categories = ["web-programming::http-server"]
 
 [dependencies]
 dman-proto.workspace = true
+# The size and speed parser shared with the CLI, the TUI and the config file.
+dman-config.workspace = true
 # Offline video-URL heuristic for the paste box (same as the CLI and TUI).
 dman-ytdlp.workspace = true
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "multipart"] }

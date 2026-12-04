@@ -40,7 +40,7 @@ pub use search::{Search, TrackerList};
 pub use secrets::Secrets;
 pub use tls::{TlsFiles, read_certs, read_key};
 pub use torrents::{RemoveUnselected, Torrents};
-pub use units::{ByteLimit, DiskThreshold, format_bytes, parse_bytes};
+pub use units::{ByteLimit, DiskThreshold, format_bytes, parse_bytes, parse_rate};
 pub use update::Update;
 pub use video::{Video, VideoSubtitles};
 pub use web::{Web, parse_bind, validate_base_path};

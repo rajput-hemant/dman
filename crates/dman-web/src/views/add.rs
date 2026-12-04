@@ -156,7 +156,7 @@ pub fn add_page(base: &str, csrf: &str, p: &AddPage<'_>) -> Markup {
                             input #limit type="text" name="download_limit" value=(v.download_limit) placeholder="no limit" autocomplete="off"
                                 aria-describedby="limit-help" aria-invalid=[e.limit.as_ref().map(|_| "true")];
                             @if let Some(m) = &e.limit { p.ferr role="alert" { (m) } }
-                            p.help #limit-help { "Per second for each new download, e.g. 500K or 2M. Empty = no limit." }
+                            p.help #limit-help { "Per second for each new download, e.g. 500KiB or 2MiB. Empty = no limit." }
                         }
                         div.swgroup {
                             (switch_row("paused", v.paused, "Add paused", "Start it later yourself."))

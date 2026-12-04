@@ -17,6 +17,22 @@ pub fn parse_bytes(s: &str) -> Result<u64, String> {
         .map_err(|_| format!("invalid size `{s}` (examples: 500K, 2MiB, 1.5GB)"))
 }
 
+/// Parse a speed limit in bytes per second, the one parser every client uses so
+/// a typed value means the same everywhere: a size as in [`parse_bytes`] (so `K`
+/// is 1000 and `KiB` 1024, as in the config file), optionally followed by `/s`;
+/// `unlimited` and `none` mean 0 (no limit).
+pub fn parse_rate(s: &str) -> Result<u64, String> {
+    let t = s.trim();
+    if t.eq_ignore_ascii_case("unlimited") || t.eq_ignore_ascii_case("none") {
+        return Ok(0);
+    }
+    let t = t
+        .strip_suffix("/s")
+        .or_else(|| t.strip_suffix("/S"))
+        .unwrap_or(t);
+    parse_bytes(t)
+}
+
 /// Format bytes with the largest binary unit that divides the value exactly,
 /// otherwise as a plain integer.
 pub fn format_bytes(n: u64) -> String {
@@ -204,6 +220,21 @@ mod tests {
         assert_eq!(parse_bytes("0"), Ok(0));
         assert!(parse_bytes("ten").is_err());
         assert_eq!(format_bytes(10 << 20), "10MiB");
+    }
+
+    #[test]
+    fn rates_match_config_sizes_and_round_trip() {
+        assert_eq!(parse_rate("500K"), Ok(500_000));
+        assert_eq!(parse_rate("500KiB"), Ok(512_000));
+        assert_eq!(parse_rate("2m"), Ok(2_000_000));
+        assert_eq!(parse_rate("1.5 MiB/s"), Ok(1_572_864));
+        assert_eq!(parse_rate("unlimited"), Ok(0));
+        assert_eq!(parse_rate("0"), Ok(0));
+        assert!(parse_rate("fast").is_err());
+        assert!(parse_rate("-3").is_err());
+        for n in [0, 1000, 512_000, 2 << 20, 3 << 30, 1_500_000] {
+            assert_eq!(parse_rate(&format_bytes(n)), Ok(n), "{n}");
+        }
     }
 
     #[test]

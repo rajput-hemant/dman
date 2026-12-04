@@ -613,7 +613,7 @@ impl OptionsForm {
 }
 
 fn parse_limit(t: &str) -> Result<u64, String> {
-    dman_config::parse_bytes(t).map_err(|_| format!("`{t}` is not a size (e.g. 500KiB, 2MiB, 0)"))
+    dman_config::parse_rate(t).map_err(|_| format!("`{t}` is not a size (e.g. 500KiB, 2MiB, 0)"))
 }
 
 fn parse_range(t: &str, min: u32, max: u32) -> Result<u32, String> {

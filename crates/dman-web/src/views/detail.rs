@@ -241,7 +241,7 @@ pub fn options_form(
         _ => None,
     };
     let locked = j.state.is_stopped();
-    let rate_help = "Per second, e.g. 500K or 2M. Empty = no limit.";
+    let rate_help = "Per second, e.g. 500KiB or 2MiB. Empty = no limit.";
     html! {
         form #optform.stack method="post" action=(url) hx-post=(url) hx-target="this" hx-swap="outerHTML" {
             input type="hidden" name="_csrf" value=(csrf);

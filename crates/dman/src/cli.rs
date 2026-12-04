@@ -697,10 +697,10 @@ pub struct AddArgs {
     #[arg(long)]
     pub paused: bool,
     /// Download speed limit for this download, e.g. 2MiB.
-    #[arg(long, value_name = "SIZE", value_parser = parse_size)]
+    #[arg(long, value_name = "SIZE", value_parser = parse_rate)]
     pub max_download_limit: Option<u64>,
-    /// Upload speed limit for this download, e.g. 500K.
-    #[arg(long, value_name = "SIZE", value_parser = parse_size)]
+    /// Upload speed limit for this download, e.g. 500KiB.
+    #[arg(long, value_name = "SIZE", value_parser = parse_rate)]
     pub max_upload_limit: Option<u64>,
     /// Files to download (1-based), e.g. 1,3-5.
     #[arg(long, value_name = "LIST", value_parser = crate::commands::add::parse_select_files)]
@@ -770,10 +770,10 @@ pub struct SetArgs {
     #[arg(required = true, add = comp::job_ids_unfinished())]
     pub ids: Vec<JobId>,
     /// Download speed limit, e.g. 2MiB (0 = unlimited).
-    #[arg(long, value_name = "SIZE", value_parser = parse_size, group = "change")]
+    #[arg(long, value_name = "SIZE", value_parser = parse_rate, group = "change")]
     pub max_download_limit: Option<u64>,
-    /// Upload speed limit, e.g. 500K (0 = unlimited).
-    #[arg(long, value_name = "SIZE", value_parser = parse_size, group = "change")]
+    /// Upload speed limit, e.g. 500KiB (0 = unlimited).
+    #[arg(long, value_name = "SIZE", value_parser = parse_rate, group = "change")]
     pub max_upload_limit: Option<u64>,
     /// Download directory (on the daemon host); only while waiting or paused.
     #[arg(long, value_name = "DIR", add = comp::any_dir(), group = "change")]
@@ -966,9 +966,10 @@ impl VideoArgs {
     }
 }
 
-/// Parse a size such as `2MiB` or `500K` into bytes.
-pub fn parse_size(s: &str) -> Result<u64, String> {
-    dman_config::parse_bytes(s)
+/// Parse a speed limit such as `2MiB` or `500K` into bytes per second, the same
+/// way as the TUI, the web UI and the config file.
+pub fn parse_rate(s: &str) -> Result<u64, String> {
+    dman_config::parse_rate(s)
 }
 
 /// States accepted by `list --state`.
@@ -1232,10 +1233,10 @@ pub struct ReorderArgs {
 #[derive(Args, Debug)]
 pub struct LimitArgs {
     /// Global download limit (0 = unlimited), e.g. 5MiB.
-    #[arg(long, value_name = "SIZE", value_parser = parse_size)]
+    #[arg(long, value_name = "SIZE", value_parser = parse_rate)]
     pub download: Option<u64>,
     /// Global upload limit (0 = unlimited).
-    #[arg(long, value_name = "SIZE", value_parser = parse_size)]
+    #[arg(long, value_name = "SIZE", value_parser = parse_rate)]
     pub upload: Option<u64>,
 }
 

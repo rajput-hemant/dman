@@ -1032,6 +1032,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
+ "dman-config",
  "dman-proto",
  "dman-ytdlp",
  "futures-util",

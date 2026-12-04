@@ -249,7 +249,7 @@ pub fn settings_page(base: &str, csrf: &str, s: &SettingsData<'_>) -> Markup {
     };
     let v = &s.values;
     let orig = LimitValues::from_limits(s.limits);
-    let rate_help = "Per second, e.g. 500K, 2M or 1.5G. Empty = no limit.";
+    let rate_help = "Per second, e.g. 500KiB, 2MiB or 1.5GiB. Empty = no limit.";
     let action = format!("{base}/settings/limits");
     let mut sections: Vec<(&str, &str)> = vec![
         ("limits", "Speed"),

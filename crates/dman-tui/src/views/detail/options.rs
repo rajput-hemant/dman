@@ -129,38 +129,16 @@ impl OptField {
     }
 }
 
-/// `1.5M`, `512K`, `2048`, `0` → bytes.
+/// A speed limit (`2MiB`, `500K`, `0`) → bytes per second, parsed the same way
+/// as in every other client and the config file.
 fn parse_size(v: &str) -> Result<u64, String> {
-    let lower = v.to_ascii_lowercase();
-    let (digits, mult) = match lower.chars().last() {
-        Some('k') => (&lower[..lower.len() - 1], 1u64 << 10),
-        Some('m') => (&lower[..lower.len() - 1], 1 << 20),
-        Some('g') => (&lower[..lower.len() - 1], 1 << 30),
-        _ => (lower.as_str(), 1),
-    };
-    let n: f64 = digits
-        .trim()
-        .parse()
-        .map_err(|_| format!("'{v}' is not a size (try 500K, 2M or 0)"))?;
-    if !n.is_finite() || n < 0.0 {
-        return Err("must be 0 or more".into());
-    }
-    // Rounding to whole bytes is intended.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    Ok((n * mult as f64).round() as u64)
+    dman_config::parse_rate(v).map_err(|_| format!("'{v}' is not a speed (try 500KiB, 2MiB or 0)"))
 }
 
-/// Bytes/s as text to edit: `2M`, `512K`, or plain bytes.
+/// Bytes/s as text to edit (`2MiB`, `500KiB`, or plain bytes), which
+/// [`parse_size`] reads back to the same value.
 fn size_input(n: u64) -> String {
-    if n != 0 && n.is_multiple_of(1 << 30) {
-        format!("{}G", n >> 30)
-    } else if n != 0 && n.is_multiple_of(1 << 20) {
-        format!("{}M", n >> 20)
-    } else if n != 0 && n.is_multiple_of(1 << 10) {
-        format!("{}K", n >> 10)
-    } else {
-        n.to_string()
-    }
+    dman_config::format_bytes(n)
 }
 
 /// One row of the options tab.
@@ -297,17 +275,21 @@ mod tests {
 
     #[test]
     fn sizes() {
-        assert_eq!(parse_size("2M"), Ok(2 << 20));
-        assert_eq!(parse_size("1.5k"), Ok(1536));
+        assert_eq!(parse_size("2MiB"), Ok(2 << 20));
+        assert_eq!(parse_size("2M"), Ok(2_000_000));
+        assert_eq!(parse_size("1.5KiB"), Ok(1536));
         assert_eq!(parse_size("0"), Ok(0));
         assert!(parse_size("fast").is_err());
-        assert_eq!(size_input(2 << 20), "2M");
+        assert_eq!(size_input(2 << 20), "2MiB");
         assert_eq!(size_input(1500), "1500");
+        for n in [512_000, 2 << 20, 1_500_000] {
+            assert_eq!(parse_size(&size_input(n)), Ok(n));
+        }
     }
 
     #[test]
     fn build_sets_only_the_edited_field() {
-        let o = OptField::MaxDownloadLimit.build(" 500K ").unwrap();
+        let o = OptField::MaxDownloadLimit.build(" 500KiB ").unwrap();
         assert_eq!(
             o,
             JobOptions {

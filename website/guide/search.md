@@ -209,7 +209,8 @@ Useful extra keys on any provider: `mirrors`, `proxy`, `headers` (for example a 
 `timeout_secs`, `rate_limit_per_min`, `max_results`, `test_query` and `local_filter = true` for
 an endpoint that only lists recent items (dman filters the results by your words). An HTML
 provider whose rows have no magnet sets `follow_detail_for_magnet = true` and `detail_magnet`
-(selector on the detail page). `dman providers test NAME` makes one request and reports what
+(selector on the detail page); detail pages are only fetched from the provider's own host and
+its mirrors. `dman providers test NAME` makes one request and reports what
 went wrong in plain words (HTTP status, challenge page, selector that matched nothing).
 
 Share a provider with `dman providers export NAME > mine.toml` and load one with

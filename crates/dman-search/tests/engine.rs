@@ -308,6 +308,39 @@ fn leet(server_uri: &str) -> ProviderDef {
 }
 
 #[tokio::test]
+async fn detail_pages_on_other_hosts_are_not_fetched() {
+    // A hostile page points its detail links at another host (here a second
+    // server standing in for a router or a metadata address): it is never asked.
+    let server = MockServer::start().await;
+    let other = MockServer::start().await;
+    let page = fx("1337x_search.html").replace(
+        "href=\"/torrent/",
+        &format!("href=\"{}/torrent/", other.uri()),
+    );
+    Mock::given(path("/search/ubuntu/"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(page))
+        .mount(&server)
+        .await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(200).set_body_string(fx("1337x_detail.html")))
+        .mount(&other)
+        .await;
+    let s = Searcher::new(SearcherConfig::default()).unwrap();
+    s.set_providers(vec![leet(&server.uri())]);
+    let ev = collect(&s, &Query::new("ubuntu")).await;
+    let ProviderEvent::Results { results, .. } = &ev[0] else {
+        panic!("{ev:?}")
+    };
+    assert!(results.iter().all(|r| r.magnet.is_none()), "{results:?}");
+    let e = s
+        .resolve_magnet("1337x", results[0].detail_url.as_deref().unwrap())
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("not on the provider's hosts"), "{e}");
+    assert!(other.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn html_provider_follows_detail_pages_for_magnets() {
     let server = MockServer::start().await;
     // detail links in the fixture point at 1337x.to; rewrite them to the mock server

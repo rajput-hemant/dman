@@ -219,7 +219,9 @@ fn build_client(
     let mut b = Client::builder()
         .user_agent(user_agent)
         .connect_timeout(Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::limited(5));
+        // The previous URL can carry an API key in its query: never send it on.
+        .referer(false)
+        .redirect(redirect_policy());
     let proxied = match proxy {
         Some(p) if p.is_direct() => {
             b = b.no_proxy();
@@ -240,6 +242,52 @@ fn build_client(
         b = b.dns_resolver(Arc::clone(r));
     }
     b.build().map_err(map_reqwest)
+}
+
+/// Follow up to five redirects, but never from a public host to a local one: a
+/// provider (or a mirror) must not be able to point the daemon at the user's
+/// router, at aria2's RPC port or at a cloud metadata address.
+fn redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error("too many redirects");
+        }
+        let from_local = attempt.previous().first().is_some_and(is_local);
+        if !from_local && is_local(attempt.url()) {
+            return attempt.error("redirect to a local address refused");
+        }
+        attempt.follow()
+    })
+}
+
+/// Whether `url` names this machine or a private, link-local or otherwise
+/// non-public address literally (host names are not resolved here).
+fn is_local(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(d)) => {
+            let d = d.trim_end_matches('.').to_ascii_lowercase();
+            d == "localhost" || d.ends_with(".localhost")
+        }
+        Some(url::Host::Ipv4(ip)) => local_v4(ip),
+        Some(url::Host::Ipv6(ip)) => {
+            ip.to_ipv4_mapped().is_some_and(local_v4)
+                || ip.is_loopback()
+                || ip.is_unspecified()
+                || (ip.segments()[0] & 0xfe00) == 0xfc00 // unique local
+                || (ip.segments()[0] & 0xffc0) == 0xfe80 // link-local
+        }
+        None => false,
+    }
+}
+
+fn local_v4(ip: std::net::Ipv4Addr) -> bool {
+    let [a, b, ..] = ip.octets();
+    ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || (a == 100 && (b & 0xc0) == 64) // shared address space (carrier NAT)
 }
 
 /// `url` with scheme, host and port taken from `base`.
@@ -857,6 +905,20 @@ impl Inner {
                 "detail url must be http or https".into(),
             ));
         }
+        // Detail links come from the fetched page and are followed without the
+        // user clicking anything, so only the provider's own hosts are asked.
+        let on_provider = def.origins().iter().any(|o| {
+            Url::parse(o).is_ok_and(|o| {
+                o.host_str() == target.host_str()
+                    && o.port_or_known_default() == target.port_or_known_default()
+            })
+        });
+        if !on_provider {
+            return Err(ProviderError::Definition(format!(
+                "detail page {} is not on the provider's hosts",
+                redact(url)
+            )));
+        }
         let req = Req::get(target, "text/html,application/xhtml+xml");
         let (body, _) = self.exchange(def, &req, deadline).await?;
         html::parse_detail_magnet(spec, &body)
@@ -897,6 +959,35 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_addresses_are_recognised() {
+        for u in [
+            "http://127.0.0.1:6800/jsonrpc",
+            "http://localhost/",
+            "http://LOCALHOST./",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://192.168.1.1/",
+            "http://10.0.0.1/",
+            "http://172.16.0.1/",
+            "http://100.64.0.1/",
+            "http://0.0.0.0/",
+            "http://[::1]/",
+            "http://[fe80::1]/",
+            "http://[fd00::1]/",
+            "http://[::ffff:127.0.0.1]/",
+        ] {
+            assert!(is_local(&Url::parse(u).unwrap()), "{u}");
+        }
+        for u in [
+            "https://1337x.to/",
+            "http://93.184.216.34/",
+            "http://[2606:4700::1111]/",
+            "http://100.128.0.1/",
+        ] {
+            assert!(!is_local(&Url::parse(u).unwrap()), "{u}");
+        }
+    }
 
     #[test]
     fn redact_strips_credentials_and_query() {

@@ -386,6 +386,21 @@ fn typos_suggest_a_close_match() {
     );
 }
 
+/// Error text can quote outside input; escape sequences in it must not reach
+/// the terminal.
+#[test]
+fn error_messages_print_no_control_characters() {
+    let dir = config_dir();
+    let out = dman(&dir)
+        .args(["--profile", "x\u{1b}[2Jy", "list"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("unknown profile"), "{err}");
+    assert!(!err.contains('\u{1b}'), "{err:?}");
+}
+
 #[test]
 fn broken_pipe_is_a_normal_exit() {
     let dir = config_dir();

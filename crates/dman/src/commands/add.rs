@@ -18,6 +18,7 @@ use crate::commands::quality;
 use crate::commands::wait::{conclude, track};
 use crate::connect::Ctx;
 use crate::error::{CliError, EXIT_DUPLICATE, EXIT_TIMEOUT, batch_exit};
+use crate::format::printable;
 
 /// What a source string refers to.
 #[derive(Debug, PartialEq, Eq)]
@@ -350,10 +351,18 @@ pub fn report(
             }
             AddOutcome::Failed { error } => match dman_proto::DuplicateInfo::from_error(error) {
                 Some(d) if d.trackers_added > 0 => {
-                    println!("merged into {}: {}", d.id, error.message)
+                    println!("merged into {}: {}", d.id, printable(&error.message))
                 }
-                Some(_) => eprintln!("dman: skipped {label}: {}", error.message),
-                None => eprintln!("dman: failed {label}: {}", error.message),
+                Some(_) => eprintln!(
+                    "dman: skipped {}: {}",
+                    printable(label),
+                    printable(&error.message)
+                ),
+                None => eprintln!(
+                    "dman: failed {}: {}",
+                    printable(label),
+                    printable(&error.message)
+                ),
             },
         }
     }

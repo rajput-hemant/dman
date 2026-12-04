@@ -89,10 +89,11 @@ pub async fn run(ctx: &Ctx, args: &SetArgs) -> Result<i32, CliError> {
                     eprintln!("{body}");
                 } else {
                     // Daemon messages usually name the job already.
-                    if e.message.starts_with(&format!("job {id} ")) {
-                        eprintln!("dman: {}", e.message);
+                    let message = crate::format::printable(&e.message);
+                    if message.starts_with(&format!("job {id} ")) {
+                        eprintln!("dman: {message}");
                     } else {
-                        eprintln!("dman: job {id}: {}", e.message);
+                        eprintln!("dman: job {id}: {message}");
                     }
                 }
             }

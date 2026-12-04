@@ -41,9 +41,10 @@ fn report(err: &CliError, json: bool) {
         }
         eprintln!("{body}");
     } else {
-        eprintln!("dman: {}", err.message);
+        // Messages can quote names and engine output from outside this machine.
+        eprintln!("dman: {}", format::printable(&err.message));
         if let Some(hint) = &err.hint {
-            eprintln!("hint: {hint}");
+            eprintln!("hint: {}", format::printable(hint));
         }
     }
 }

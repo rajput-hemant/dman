@@ -2,6 +2,47 @@
 
 use super::*;
 
+/// A pushed event. While a resync is in flight, job and limit changes are also
+/// kept for replay; a snapshot pushed by the daemon (after a reconnect) is newer
+/// than any pending resync, which is then dropped.
+pub(super) fn on_event(state: &mut State, event: Event) -> Vec<Cmd> {
+    if let Some(buffer) = &mut state.resync_buffer {
+        match &event {
+            Event::Snapshot { .. } => state.resync_buffer = None,
+            Event::JobsUpdated { .. } | Event::JobsRemoved { .. } | Event::Limits { .. } => {
+                buffer.push(event.clone());
+            }
+            _ => {}
+        }
+    }
+    apply_event(state, event)
+}
+
+/// The answer to a resync. Only the latest one counts; its snapshot was read
+/// with separate calls while events kept arriving, so the changes buffered since
+/// it was asked for are applied again on top of it.
+pub(super) fn on_resynced(state: &mut State, seq: u64, result: Result<Event, String>) -> Vec<Cmd> {
+    if seq != state.resync_gen {
+        return Vec::new();
+    }
+    let Some(buffer) = state.resync_buffer.take() else {
+        return Vec::new();
+    };
+    match result {
+        Ok(snapshot) => {
+            let mut cmds = apply_event(state, snapshot);
+            for event in buffer {
+                cmds.extend(apply_event(state, event));
+            }
+            cmds
+        }
+        Err(text) => {
+            state.status.error(format!("Reload failed: {text}"));
+            Vec::new()
+        }
+    }
+}
+
 pub(super) fn apply_event(state: &mut State, event: Event) -> Vec<Cmd> {
     match event {
         Event::Snapshot {

@@ -44,7 +44,7 @@ mod events;
 
 pub use actions::{apply_action, on_modal_outcome, toggle_mouse};
 use actions::{on_key, on_paste};
-use events::{apply_event, on_conn, on_result};
+use events::{on_conn, on_event, on_result, on_resynced};
 
 /// Input to [`update`].
 #[derive(Debug, Clone, PartialEq)]
@@ -82,6 +82,9 @@ pub enum Msg {
     Clipboard(Result<String, String>),
     /// Events were dropped (slow consumer); state must be re-fetched.
     Lagged,
+    /// The answer to [`Cmd::Resync`] with the same number: a snapshot built from
+    /// separate calls, or the error text.
+    Resynced(u64, Result<Event, String>),
     /// Periodic tick (every `refresh_ms`).
     Tick,
     /// Animation frame; the time since the previous one. Only sent while
@@ -96,9 +99,9 @@ pub enum Msg {
 pub enum Cmd {
     /// Call the daemon; the runtime answers with [`Msg::ActionResult`].
     Api(ApiCall),
-    /// Re-fetch jobs, stats and limits; answered with a synthesized
-    /// [`Event::Snapshot`].
-    Resync,
+    /// Re-fetch jobs, stats and limits; answered with [`Msg::Resynced`]
+    /// carrying the same number.
+    Resync(u64),
     /// List a local directory (`None` = working directory); answered with
     /// [`Msg::LocalDir`].
     ReadDir(Option<PathBuf>),
@@ -345,12 +348,20 @@ pub struct State {
     pub hits: RefCell<Vec<(Rect, Hit)>>,
     /// Needs a redraw.
     pub dirty: bool,
+    /// Number of the latest [`Cmd::Resync`].
+    pub resync_gen: u64,
+    /// Job and limit events received while that resync is in flight, replayed
+    /// on top of its (older) snapshot so a newer change is not undone. `None`
+    /// when no resync is pending.
+    pub resync_buffer: Option<Vec<Event>>,
 }
 
 impl State {
     /// A fresh state (connecting, no jobs).
     pub fn new(opts: StateOptions) -> Self {
         Self {
+            resync_gen: 0,
+            resync_buffer: None,
             jobs: HashMap::new(),
             stats: GlobalStats::default(),
             limits: Limits::default(),
@@ -475,6 +486,14 @@ impl State {
             .unwrap_or_else(|| jiff::Timestamp::now().as_second())
     }
 
+    /// Starts a re-fetch of jobs, stats and limits: events from now on are kept
+    /// for replay over its answer, and any earlier pending answer is ignored.
+    pub fn begin_resync(&mut self) -> Cmd {
+        self.resync_gen += 1;
+        self.resync_buffer = Some(Vec::new());
+        Cmd::Resync(self.resync_gen)
+    }
+
     /// Whether the daemon connection is up.
     pub fn connected(&self) -> bool {
         matches!(self.conn, ConnState::Connected { .. })
@@ -585,7 +604,8 @@ fn update_inner(state: &mut State, msg: Msg) -> Vec<Cmd> {
             state.fit_list();
             Vec::new()
         }
-        Msg::Event(e) => apply_event(state, e),
+        Msg::Event(e) => on_event(state, e),
+        Msg::Resynced(seq, result) => on_resynced(state, seq, result),
         Msg::Conn(c) => on_conn(state, c),
         Msg::ActionResult { call, result } => on_result(state, &call, &result),
         Msg::LocalDir(r) => {
@@ -608,7 +628,7 @@ fn update_inner(state: &mut State, msg: Msg) -> Vec<Cmd> {
         }
         Msg::Lagged => {
             state.status.warn("Missed some live updates; reloading");
-            let mut cmds = vec![Cmd::Resync];
+            let mut cmds = vec![state.begin_resync()];
             cmds.extend(views::search::on_lagged(state));
             cmds.push(Cmd::Api(ApiCall::EngineStatus));
             cmds.push(Cmd::Api(ApiCall::VideoPrefsGet(PrefsIntent::Cache)));

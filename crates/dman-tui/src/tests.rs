@@ -585,6 +585,50 @@ fn events_update_jobs_while_a_modal_is_open() {
     assert!(matches!(s.modal, Some(Modal::Confirm(_))));
 }
 
+/// A resync reads the job list with separate calls while events keep coming; an
+/// older list must not undo a removal or update pushed after it was read.
+#[test]
+fn resync_snapshot_does_not_undo_newer_events() {
+    let mut s = state();
+    let Cmd::Resync(seq) = update(&mut s, Msg::Lagged)[0] else {
+        panic!("no resync");
+    };
+    // The daemon answered the list, then removed job 1 and finished job 2.
+    let stale = Event::Snapshot {
+        jobs: sample_jobs(),
+        stats: sample_stats(),
+        limits: sample_limits(),
+    };
+    update(
+        &mut s,
+        Msg::Event(Event::JobsRemoved {
+            ids: vec![JobId(1)],
+        }),
+    );
+    let done = job(2, "done.iso", JobState::Complete);
+    update(
+        &mut s,
+        Msg::Event(Event::JobsUpdated {
+            jobs: vec![done.clone()],
+        }),
+    );
+    update(&mut s, Msg::Resynced(seq, Ok(stale.clone())));
+    assert!(!s.jobs.contains_key(&JobId(1)), "removed job came back");
+    assert_eq!(s.jobs[&JobId(2)].state, JobState::Complete);
+    // A second lag supersedes the first resync: its late answer is ignored.
+    let Cmd::Resync(first) = update(&mut s, Msg::Lagged)[0] else {
+        panic!("no resync");
+    };
+    let Cmd::Resync(second) = update(&mut s, Msg::Lagged)[0] else {
+        panic!("no resync");
+    };
+    update(&mut s, Msg::Resynced(first, Ok(stale.clone())));
+    assert!(!s.jobs.contains_key(&JobId(1)));
+    update(&mut s, Msg::Resynced(second, Ok(stale)));
+    assert!(s.jobs.contains_key(&JobId(1)), "the latest answer applies");
+    assert!(s.resync_buffer.is_none());
+}
+
 #[test]
 fn engine_and_message_events() {
     let mut s = state();
@@ -704,7 +748,7 @@ fn lag_resyncs_and_signals_quit() {
     assert_eq!(
         update(&mut s, Msg::Lagged),
         vec![
-            Cmd::Resync,
+            Cmd::Resync(1),
             Cmd::Api(ApiCall::EngineStatus),
             Cmd::Api(ApiCall::VideoPrefsGet(crate::api::PrefsIntent::Cache))
         ]
@@ -3332,7 +3376,7 @@ pub(super) mod search_view {
     fn lagged_events_reload_a_running_search() {
         let mut s = searched();
         let cmds = update(&mut s, Msg::Lagged);
-        assert_eq!(cmds[0], Cmd::Resync);
+        assert_eq!(cmds[0], Cmd::Resync(1));
         assert_eq!(cmds[1], Cmd::Api(ApiCall::SearchResults(7)));
         let snap = dman_proto::search::SearchSnapshot {
             search_id: 7,

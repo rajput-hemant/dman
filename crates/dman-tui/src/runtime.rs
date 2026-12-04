@@ -20,7 +20,7 @@ use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 use dman_client::{ConnState, ReconnectingClient};
-use dman_proto::method::{Event, Level, ListParams};
+use dman_proto::method::{Event, ListParams};
 use futures_util::StreamExt;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -135,7 +135,7 @@ pub async fn run_loop(client: ReconnectingClient, mut state: State) -> anyhow::R
         tokio::spawn(signal_task(tx.clone())),
     ]);
     if matches!(*client.state().borrow(), ConnState::Connected { .. }) {
-        spawn_cmd(Cmd::Resync, &client, &tx);
+        spawn_cmd(state.begin_resync(), &client, &tx);
         spawn_cmd(Cmd::Api(ApiCall::EngineStatus), &client, &tx);
         spawn_cmd(
             Cmd::Api(ApiCall::VideoPrefsGet(crate::api::PrefsIntent::Cache)),
@@ -223,7 +223,7 @@ fn spawn_cmd(cmd: Cmd, client: &ReconnectingClient, tx: &mpsc::Sender<Msg>) {
                 let result = call.clone().execute(&client).await;
                 Msg::ActionResult { call, result }
             }
-            Cmd::Resync => resync(&client).await,
+            Cmd::Resync(seq) => Msg::Resynced(seq, resync(&client).await),
             Cmd::ReadDir(path) => Msg::LocalDir(
                 blocking(move || views::add::browser::read_local_dir(path.as_deref()))
                     .await
@@ -386,7 +386,7 @@ fn read_clipboard() -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
-async fn resync(client: &ReconnectingClient) -> Msg {
+async fn resync(client: &ReconnectingClient) -> Result<Event, String> {
     let fetched = async {
         let jobs = client.list(ListParams::default()).await?;
         let stats = client.stats().await?;
@@ -398,13 +398,7 @@ async fn resync(client: &ReconnectingClient) -> Msg {
         })
     }
     .await;
-    match fetched {
-        Ok(e) => Msg::Event(e),
-        Err(e) => Msg::Event(Event::Message {
-            level: Level::Error,
-            text: format!("Reload failed: {e}"),
-        }),
-    }
+    fetched.map_err(|e| e.to_string())
 }
 
 async fn input_task(tx: mpsc::Sender<Msg>) {

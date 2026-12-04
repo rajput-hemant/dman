@@ -25,6 +25,24 @@ client of it.
 | `?` | All keys |
 | `q` | Quit (downloads keep running) |
 
+### Remapping keys
+
+Bind keys in `config.toml` under `[keys]`, by action name. An action listed at the top level
+keeps its usual screen; `[keys.<screen>]` (`global`, `downloads`, `detail`, `help`, `add`,
+`search`, `providers`) binds it on that screen. The keys given replace the action's defaults
+there.
+
+```toml
+[keys]
+pause = ["p", "ctrl-s"]
+quit = ["ctrl-q"]
+
+[keys.help]
+back = ["esc"]
+```
+
+Unknown action names and keys that cannot be read are reported when the TUI starts.
+
 ## Search from the TUI
 
 `f` opens the same search as `dman search`: results come from the enabled

@@ -422,6 +422,9 @@ remove_unselected = "never"
 history_size = 50
 # Proxy for provider requests and the tracker list (http, https, socks5, socks5h).
 # proxy = "socks5h://127.0.0.1:9050"
+# Resolve provider host names over DNS-over-HTTPS instead of the system resolver:
+# "system", "doh:cloudflare", "doh:quad9" or "doh:https://host/dns-query".
+# dns = "doh:cloudflare"
 
 # Public tracker list added (as bt-tracker) to new torrents and magnets. Off by
 # default: nothing is fetched unless you enable it.
@@ -496,6 +499,15 @@ require_login = false
 # defence), e.g. ["nas.local"]. Loopback names and IP addresses always work.
 allowed_hosts = []
 title = "dman"
+
+# Print a one-line notice when a newer release exists (looked up at most once a
+# day). Off by default: dman then never contacts the network for updates.
+# [update]
+# check = true
+
+# TUI key bindings by action name; see https://rajput-hemant.github.io/dman/guide/tui
+# [keys]
+# quit = ["ctrl-q"]
 "#;
 
 impl Config {

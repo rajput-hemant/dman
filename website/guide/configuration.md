@@ -2,7 +2,7 @@
 
 The config file is `~/.config/dman/config.toml` (`dman config path` prints the location;
 `DMAN_CONFIG_DIR` relocates everything). `dman daemon gen-config` writes a commented file with
-every setting and its default, unless one exists; defaults apply without a file.
+the common settings and their defaults, unless one exists; defaults apply without a file.
 
 ## Reading and changing settings
 
@@ -32,7 +32,9 @@ video defaults. Anything else, such as a listener address, needs `dman daemon re
 | `[video]` | yt-dlp and ffmpeg paths, quality picker, subtitles | picker on, quality `best` |
 | `[web]` | The browser UI | off; see [Web UI](./web-ui) |
 | `[ui]` | TUI theme, colors, icons, mouse | `dman-dark`, mouse off |
-| `[aria2]` | Path and RPC port of the engine | `aria2c`, 6800 |
+| `[keys]` | TUI key bindings; see [TUI](./tui#remapping-keys) | built-in keys |
+| `[aria2]` | Path, RPC port, extra arguments and poll interval of the engine | `aria2c`, 6800 |
+| `[update]` | `check = true` prints a one-line notice when a newer release exists (asked at most once a day) | off: no network access |
 
 ## Profiles and remotes
 

@@ -110,7 +110,8 @@ pub struct IdsParams {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RemoveParams {
     pub ids: Vec<JobId>,
-    /// Also delete downloaded files. Clients must confirm twice before sending this.
+    /// Also delete downloaded files. Clients must ask the user to confirm before
+    /// sending this.
     #[serde(default)]
     pub delete_files: bool,
     /// Remove even if the engine does not answer a graceful stop.

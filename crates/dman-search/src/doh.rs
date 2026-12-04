@@ -204,10 +204,13 @@ impl Inner {
         let mut errors = Vec::new();
         for r in [a, aaaa] {
             match r {
-                Ok((v, t)) => {
+                // An empty answer (an IPv4-only host's AAAA query) carries no TTL;
+                // only answers with addresses decide how long the result is kept.
+                Ok((v, t)) if !v.is_empty() => {
                     ips.extend(v);
                     ttl = ttl.min(t);
                 }
+                Ok(_) => {}
                 Err(e) => errors.push(e),
             }
         }

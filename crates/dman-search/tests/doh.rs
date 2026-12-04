@@ -147,6 +147,35 @@ async fn answers_are_cached_for_their_ttl() {
 }
 
 #[tokio::test]
+async fn ipv4_only_hosts_are_cached_too() {
+    // An IPv4-only host: the AAAA query succeeds with no records. That empty answer
+    // has no TTL of its own and must not stop the A answer from being cached.
+    let doh = MockServer::start().await;
+    let is_aaaa = |r: &wiremock::Request| r.body.ends_with(&[0, 28, 0, 1]);
+    let reply = |body: Vec<u8>| {
+        ResponseTemplate::new(200)
+            .set_body_bytes(body)
+            .insert_header("content-type", "application/dns-message")
+    };
+    Mock::given(is_aaaa)
+        .respond_with(reply(answer(0, &[])))
+        .with_priority(1)
+        .mount(&doh)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(reply(answer(0, &[[127, 0, 0, 1]])))
+        .mount(&doh)
+        .await;
+    let r = DohResolver::new("dman-test", vec![endpoint(&doh)]).unwrap();
+    let first = r.lookup("v4only.example").await.unwrap();
+    assert_eq!(first, vec![std::net::IpAddr::from([127, 0, 0, 1])]);
+    let asked = doh.received_requests().await.unwrap().len();
+    assert_eq!(asked, 2, "one A and one AAAA query");
+    assert_eq!(r.lookup("v4only.example").await.unwrap(), first);
+    assert_eq!(doh.received_requests().await.unwrap().len(), asked);
+}
+
+#[tokio::test]
 async fn proxy_providers_do_not_need_doh() {
     // A proxy resolves the target itself: an unusable DoH server is not asked.
     let doh = MockServer::start().await; // answers 404 to everything

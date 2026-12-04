@@ -181,8 +181,15 @@ const f = mk('form'); f.method = 'post'; f.action = base + url; f.hidden = true;
 Object.entries({ ...fields, _csrf: csrf }).forEach(([k, v]) => { const i = mk('input'); i.type = 'hidden'; i.name = k; i.value = v; f.append(i); });
 d.body.append(f); f.submit();
 }
+// Only a toast the server rendered is inserted as HTML; a login redirect is
+// followed, and any other answer (a plain-text refusal) becomes an error toast.
 const act = url => () => fetch(base + url, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf, 'HX-Request': 'true' } })
-.then(r => r.text()).then(addHtml).catch(() => toastEl('error', 'Cannot reach dman.'));
+.then(async r => {
+const to = r.headers.get('HX-Redirect'), text = await r.text();
+if (to) location.href = to;
+else if (r.ok && r.headers.get('HX-Retarget') === '#toasts') addHtml(text);
+else toastEl('error', text.trim().slice(0, 200) || 'Request failed (' + r.status + ').');
+}).catch(() => toastEl('error', 'Cannot reach dman.'));
 const go = p => () => { location.href = base + p; };
 const COMMANDS = [['Go to', 'dl', 'Downloads', go('/')], ['Go to', 'plus', 'Add downloads', go('/add')], ['Go to', 'search', 'Search', go('/search')],
 ['Go to', 'sliders', 'Settings', go('/settings')], ['Actions', 'pause', 'Pause all downloads', act('/queue/pause-all')],

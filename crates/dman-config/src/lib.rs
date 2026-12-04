@@ -26,8 +26,8 @@ mod web;
 pub use edit::ConfigDoc;
 pub use error::ConfigError;
 pub use keys::{
-    REDACTED, Value as TomlValue, config_keys, effective_value, lookup, redact_config, render_toml,
-    render_value, split_key, top_level_keys,
+    REDACTED, Value as TomlValue, config_keys, effective_value, lookup, redact_config, redact_url,
+    render_toml, render_value, split_key, top_level_keys,
 };
 pub use notify::{Hook, Notify, NotifyEvent, Webhook};
 pub use paths::{ENV_CONFIG_DIR, Paths};

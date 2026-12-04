@@ -420,6 +420,15 @@ impl ProviderDef {
         }
     }
 
+    /// The endpoint URL template, for editing in place.
+    pub fn endpoint_template_mut(&mut self) -> &mut String {
+        match &mut self.kind {
+            Kind::Torznab { url, .. } | Kind::Feed { url } => url,
+            Kind::Html(h) => &mut h.search_url,
+            Kind::Json(j) => &mut j.url,
+        }
+    }
+
     /// Base URLs (`scheme://host[:port]`) the provider can be reached at: the
     /// host of the endpoint first, then the mirrors, without duplicates.
     pub fn origins(&self) -> Vec<String> {

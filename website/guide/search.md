@@ -214,7 +214,10 @@ its mirrors. `dman providers test NAME` makes one request and reports what
 went wrong in plain words (HTTP status, challenge page, selector that matched nothing).
 
 Share a provider with `dman providers export NAME > mine.toml` and load one with
-`dman providers import mine.toml` (imported providers start disabled and unverified).
+`dman providers import mine.toml` (imported providers start disabled and unverified). The
+exported file is safe to share: it leaves out `proxy` and `headers`, and masks user names,
+passwords and credential-like query parameters (`passkey`, `apikey`, `token` and similar) in
+the URL, so whoever imports it adds their own.
 
 Remove a custom provider with `dman providers remove NAME`.
 

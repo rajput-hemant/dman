@@ -83,12 +83,31 @@ fn info(d: &ProviderDef) -> ProviderInfo {
     }
 }
 
-/// An exported file is meant to be shared: the proxy (it may carry
-/// credentials) stays behind.
+/// An exported file is meant to be shared, so nothing that may carry a
+/// credential goes with it: the proxy and the extra headers (a cookie, an auth
+/// header) stay behind, and user info and credential-like query parameters of
+/// the endpoint are masked. (Mirrors are bare `scheme://host[:port]`.)
 fn shareable(defs: Vec<ProviderDef>) -> Vec<ProviderDef> {
     defs.into_iter()
-        .map(|d| ProviderDef { proxy: None, ..d })
+        .map(|mut d| {
+            d.proxy = None;
+            d.headers.clear();
+            let url = d.endpoint_template_mut();
+            *url = shareable_url(url);
+            d
+        })
         .collect()
+}
+
+fn shareable_url(raw: &str) -> String {
+    let masked = dman_config::redact_url(raw);
+    if masked == raw {
+        return masked;
+    }
+    // Re-serializing the URL percent-encodes the template placeholders.
+    masked
+        .replace("%7Bquery%7D", "{query}")
+        .replace("%7Bcategory%7D", "{category}")
 }
 
 fn config_err(e: impl std::fmt::Display) -> RpcError {
@@ -310,5 +329,27 @@ mod tests {
             !text.contains("proxy") && !text.contains("hunter2"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn exports_never_carry_headers_or_url_credentials() {
+        let mut d = dman_search::import(
+            "[[provider]]\nname = \"Private\"\nkind = \"feed\"\n\
+             url = \"https://bob:pw1@tracker.example/rss?passkey=s3cret&q={query}\"\n\
+             mirrors = [\"https://mirror.example\"]\n\
+             headers = { Cookie = \"uid=1; pass=c00kie\" }\n",
+        )
+        .unwrap()
+        .remove(0);
+        d.enabled = true;
+        let text = dman_search::export(&shareable(vec![d]));
+        assert!(text.contains("https://mirror.example"), "{text}");
+        for secret in ["pw1", "s3cret", "c00kie", "bob", "Cookie"] {
+            assert!(!text.contains(secret), "{secret} in {text}");
+        }
+        assert!(text.contains("q={query}"), "{text}");
+        assert!(text.contains("tracker.example/rss"), "{text}");
+        let back = dman_search::import(&text).unwrap();
+        assert_eq!(back.len(), 1);
     }
 }

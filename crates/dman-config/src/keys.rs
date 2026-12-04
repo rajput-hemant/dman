@@ -148,6 +148,12 @@ fn redact_url_string(s: &str) -> String {
     if changed { u.to_string() } else { s.to_owned() }
 }
 
+/// A URL with its user info and the values of credential-like query
+/// parameters masked; a string that is not a URL is returned as is.
+pub fn redact_url(s: &str) -> String {
+    redact_url_string(s)
+}
+
 /// A proxy value: a URL, or aria2's scheme-less `user:password@host:port`.
 fn redact_proxy_value(value: &str) -> String {
     if !value.contains("://")

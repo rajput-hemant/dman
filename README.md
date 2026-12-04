@@ -88,7 +88,8 @@ cargo build -p dman
 ./scripts/check.sh      # fmt, clippy and tests, with and without default features
 ```
 
-Tests against the real engines: `DMAN_TEST_ARIA2=1 DMAN_TEST_YTDLP=1 cargo test --workspace -- --test-threads=1`.
+Tests against the real engines are `#[ignore]`d by default; run them with
+`DMAN_TEST_ARIA2=1 DMAN_TEST_YTDLP=1 cargo test -p dman-aria2 -p dman-daemon -p dman-ytdlp -- --include-ignored --test-threads=1`.
 The website in `website/` is a VitePress site (`bun install && bun run dev` there).
 
 ## License

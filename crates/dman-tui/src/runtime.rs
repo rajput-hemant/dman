@@ -320,19 +320,11 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
         .map_err(|e| format!("background task failed: {e}"))
 }
 
-/// `~/x` to the home directory.
-fn expand_home(path: &str) -> std::path::PathBuf {
-    match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
-        (Some(rest), Some(home)) => std::path::Path::new(&home).join(rest),
-        _ => std::path::PathBuf::from(path),
-    }
-}
-
 /// Largest providers file accepted for import.
 const MAX_PROVIDER_FILE: u64 = 1 << 20;
 
 fn read_provider_file(path: &str) -> Result<(String, String), String> {
-    let full = expand_home(path);
+    let full = dman_config::expand_tilde(path);
     let meta = std::fs::metadata(&full).map_err(|e| format!("{path}: {e}"))?;
     if meta.len() > MAX_PROVIDER_FILE {
         return Err(format!("{path} is too big for a providers file"));
@@ -345,7 +337,7 @@ fn read_provider_file(path: &str) -> Result<(String, String), String> {
 /// Writes a new file only: an existing file is never overwritten.
 fn write_provider_file(path: &str, content: &str) -> Result<String, String> {
     use std::io::Write;
-    let full = expand_home(path);
+    let full = dman_config::expand_tilde(path);
     let mut f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -362,9 +354,10 @@ fn write_provider_file(path: &str, content: &str) -> Result<String, String> {
     Ok(path.to_owned())
 }
 
-/// Shows a desktop notification (blocking). Without the `notify` feature nothing is shown.
+/// Shows a desktop notification (blocking), for the TUI and `dman handle`;
+/// quietly nothing without a notification service or the `notify` feature.
 #[cfg(feature = "notify")]
-fn show_notification(title: &str, body: &str) {
+pub fn show_notification(title: &str, body: &str) {
     if let Err(e) = notify_rust::Notification::new()
         .appname("dman")
         .summary(title)
@@ -375,8 +368,9 @@ fn show_notification(title: &str, body: &str) {
     }
 }
 
+/// Without the `notify` feature no notification is shown.
 #[cfg(not(feature = "notify"))]
-fn show_notification(_title: &str, _body: &str) {}
+pub fn show_notification(_title: &str, _body: &str) {}
 
 /// Text from the system clipboard. Fails on headless hosts and
 /// over SSH, where the terminal's own paste has to be used.

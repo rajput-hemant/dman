@@ -58,25 +58,13 @@ pub fn summary(labels: &[String], outcomes: &[AddOutcome]) -> (String, String) {
     (title, lines.join("\n"))
 }
 
-/// Shows a desktop notification; quietly nothing without a notification
-/// service or without the `notify` feature.
-#[cfg(feature = "notify")]
+/// Shows a desktop notification the way the TUI does; quietly nothing without
+/// a notification service or without the `notify` feature.
 async fn notify(title: String, body: String) {
-    let _ = tokio::task::spawn_blocking(move || {
-        if let Err(e) = notify_rust::Notification::new()
-            .appname("dman")
-            .summary(&title)
-            .body(&body)
-            .show()
-        {
-            tracing::debug!("desktop notification not shown: {e}");
-        }
-    })
-    .await;
+    let _ =
+        tokio::task::spawn_blocking(move || dman_tui::runtime::show_notification(&title, &body))
+            .await;
 }
-
-#[cfg(not(feature = "notify"))]
-async fn notify(_title: String, _body: String) {}
 
 async fn handle_inner(cli: &Cli, args: &HandleArgs) -> Result<i32, CliError> {
     let ctx = Ctx::load(cli)?;

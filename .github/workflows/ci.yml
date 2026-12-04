@@ -41,6 +41,24 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy -p dman --no-default-features --all-targets -- -D warnings
 
+  # Windows is a shipped target with its own code paths; lint them from Linux so a
+  # cfg(windows) error fails the PR instead of the release tag. ring's build script
+  # needs a MinGW C compiler.
+  clippy-windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install toolchain (from rust-toolchain.toml) and the Windows target
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-gnu
+      - name: Install MinGW
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+
   test:
     runs-on: ubuntu-24.04
     steps:

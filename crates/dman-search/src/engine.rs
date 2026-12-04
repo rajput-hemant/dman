@@ -299,6 +299,17 @@ fn rebase(url: &Url, base: &Url) -> Url {
     u
 }
 
+/// Run a parser on the blocking pool: a provider page can be up to 10 MiB of
+/// HTML, and building its DOM must not hold up the runtime workers that also
+/// serve the API and poll the engines.
+async fn off_runtime<T: Send + 'static>(
+    parse: impl FnOnce() -> Result<T, ProviderError> + Send + 'static,
+) -> Result<T, ProviderError> {
+    tokio::task::spawn_blocking(parse)
+        .await
+        .map_err(|e| ProviderError::Parse(format!("parser failed: {e}")))?
+}
+
 fn origin_of(url: &Url) -> String {
     url.origin().ascii_serialization()
 }
@@ -881,7 +892,8 @@ impl Inner {
             }
         };
         let (body, mirror) = self.exchange(def, &req, deadline).await?;
-        let mut results = parse_response(def, &body, strict)?;
+        let owned = def.clone();
+        let mut results = off_runtime(move || parse_response(&owned, &body, strict)).await?;
         if let Some(m) = &mirror {
             Self::follow_mirror(def, m, &mut results);
         }
@@ -921,7 +933,8 @@ impl Inner {
         }
         let req = Req::get(target, "text/html,application/xhtml+xml");
         let (body, _) = self.exchange(def, &req, deadline).await?;
-        html::parse_detail_magnet(spec, &body)
+        let spec = spec.clone();
+        off_runtime(move || html::parse_detail_magnet(&spec, &body)).await
     }
 
     /// Fetch detail pages for results without a magnet, until `deadline`.

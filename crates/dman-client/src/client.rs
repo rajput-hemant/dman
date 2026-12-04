@@ -33,6 +33,14 @@ const EVENT_CAPACITY: usize = 256;
 /// Without this a half-open TCP connection would never be noticed.
 const PING_EVERY: Duration = Duration::from_secs(20);
 const DEAD_AFTER: Duration = Duration::from_secs(60);
+/// Slowest upload speed a request should still get through at (about 0.5
+/// Mbit/s), for the time large `.torrent` payloads take to send.
+const MIN_UPLOAD_BYTES_PER_SEC: u64 = 64 * 1024;
+
+/// Extra seconds a request of `bytes` needs to be sent on a slow uplink.
+fn upload_secs(bytes: usize) -> u64 {
+    bytes as u64 / MIN_UPLOAD_BYTES_PER_SEC
+}
 
 type Reply = oneshot::Sender<Result<Value, ClientError>>;
 
@@ -322,20 +330,17 @@ fn is_loopback_host(url: &Url) -> bool {
     }
 }
 
-/// Generates the typed API on a type that has
-/// `async fn call<P, R>(&self, &str, P) -> Result<R, ClientError>`.
-macro_rules! typed_api {
-    () => {
-        /// `jobs.add`: one outcome per source, in order. The daemon fetches
-        /// http(s) `.torrent` URLs before adding them, so this may take a while.
-        pub async fn add(&self, params: AddParams) -> Result<Vec<AddOutcome>, ClientError> {
-            // The daemon fetches `.torrent` files (up to 30 s each) and lists
-            // Drive folders one after another before adding anything.
-            let (mut fetches, mut folders) = (0, 0);
-            for s in &params.sources {
-                if let dman_proto::AddSource::Uris { uris } = s
-                    && let [uri] = uris.as_slice()
-                {
+/// How long `jobs.add` may take. The daemon fetches `.torrent` URLs (up to 30 s
+/// each) and lists Drive folders one after another before adding anything, and
+/// uploaded `.torrent`/`.metalink` files must first reach it, which on a slow
+/// link to a remote daemon takes a while.
+pub(crate) fn add_timeout(sources: &[dman_proto::AddSource]) -> Duration {
+    use dman_proto::AddSource;
+    let (mut fetches, mut folders, mut payload) = (0, 0, 0);
+    for s in sources {
+        match s {
+            AddSource::Uris { uris } => {
+                if let [uri] = uris.as_slice() {
                     if dman_proto::is_torrent_url(uri) {
                         fetches += 1;
                     } else if dman_proto::parse_drive_folder_id(uri).is_some() {
@@ -343,9 +348,24 @@ macro_rules! typed_api {
                     }
                 }
             }
-            let wait = 15 + 30 * fetches + 45 * folders;
-            self.call_with_timeout(method::JOBS_ADD, params, Duration::from_secs(wait))
-                .await
+            AddSource::Torrent { data_base64, .. } | AddSource::Metalink { data_base64, .. } => {
+                payload += data_base64.len();
+            }
+            AddSource::Video { .. } => {}
+        }
+    }
+    Duration::from_secs(15 + 30 * fetches + 45 * folders + upload_secs(payload))
+}
+
+/// Generates the typed API on a type that has
+/// `async fn call<P, R>(&self, &str, P) -> Result<R, ClientError>`.
+macro_rules! typed_api {
+    () => {
+        /// `jobs.add`: one outcome per source, in order. The daemon fetches
+        /// http(s) `.torrent` URLs before adding them, so this may take a while.
+        pub async fn add(&self, params: AddParams) -> Result<Vec<AddOutcome>, ClientError> {
+            let wait = $crate::client::add_timeout(&params.sources);
+            self.call_with_timeout(method::JOBS_ADD, params, wait).await
         }
 
         /// `jobs.list`: jobs in the given states (all when empty).
@@ -743,7 +763,7 @@ async fn run(
         tokio::select! {
             _ = ping.tick() => {
                 if last_rx.elapsed() > DEAD_AFTER
-                    || ws.send(Message::Ping(Vec::new().into())).await.is_err()
+                    || !send_bounded(&mut ws, Message::Ping(Vec::new().into()), &mut last_rx).await
                 {
                     break;
                 }
@@ -753,7 +773,7 @@ async fn run(
                 Some(Command::Cancel(id)) => { pending.remove(&id); }
                 Some(Command::Call { id, payload, reply }) => {
                     pending.insert(id, reply);
-                    if ws.send(Message::text(payload)).await.is_err() {
+                    if !send_bounded(&mut ws, Message::text(payload), &mut last_rx).await {
                         break;
                     }
                 }
@@ -779,6 +799,20 @@ async fn run(
         }
     }
     let _ = ws.close(None).await;
+}
+
+/// Writes one message, giving up (the connection is then treated as dead) when
+/// it takes longer than a slow uplink would need. Nothing is read meanwhile,
+/// so the time spent writing does not count towards the dead-peer timer.
+async fn send_bounded<S>(ws: &mut S, msg: Message, last_rx: &mut tokio::time::Instant) -> bool
+where
+    S: futures_util::Sink<Message> + Unpin,
+{
+    let limit = DEAD_AFTER + Duration::from_secs(upload_secs(msg.len()));
+    let started = tokio::time::Instant::now();
+    let sent = matches!(tokio::time::timeout(limit, ws.send(msg)).await, Ok(Ok(())));
+    *last_rx += started.elapsed();
+    sent
 }
 
 fn handle_text(text: &str, pending: &mut HashMap<u64, Reply>, events: &broadcast::Sender<Event>) {
@@ -816,5 +850,25 @@ fn handle_text(text: &str, pending: &mut HashMap<u64, Reply>, events: &broadcast
         ServerMessage::Notification(n) => {
             tracing::debug!(method = %n.method, "ignoring unknown notification");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dman_proto::AddSource;
+
+    #[test]
+    fn add_timeout_covers_uploading_large_torrents() {
+        let uri = AddSource::Uris {
+            uris: vec!["https://example.com/a.iso".into()],
+        };
+        assert_eq!(add_timeout(&[uri]), Duration::from_secs(15));
+        // 13 MB of base64 (a 10 MiB .torrent) at the slowest supported uplink.
+        let big = AddSource::Torrent {
+            name: "big.torrent".into(),
+            data_base64: "A".repeat(13_000_000),
+        };
+        assert!(add_timeout(&[big]) >= Duration::from_secs(15 + 190));
     }
 }

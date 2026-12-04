@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use secrecy::{ExposeSecret, SecretString};
-use serde::{Deserialize, Serialize};
+use secrecy::SecretString;
+use serde::Deserialize;
 
 use crate::{ConfigError, Paths, fsutil};
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct SecretsFile {
     secrets: BTreeMap<String, String>,
@@ -58,13 +58,7 @@ impl Secrets {
         #[cfg(not(unix))]
         let _ = meta;
         let text = std::fs::read_to_string(&path).map_err(|e| ConfigError::io(&path, e))?;
-        // Deliberately do not include the parser's source excerpt: it could echo secrets.
-        let file: SecretsFile = toml::from_str(&text).map_err(|e| ConfigError::Parse {
-            path: path.clone(),
-            message: e.message().to_owned(),
-            span: None,
-        })?;
-        let map = file
+        let map = parse(&path, &text)?
             .secrets
             .into_iter()
             .map(|(k, v)| (k, SecretString::from(v)))
@@ -84,16 +78,46 @@ impl Secrets {
 
     /// Ensure `name` exists, generating a random 32-byte hex token and saving
     /// the file (mode 0600) if it does not. Returns the secret.
+    ///
+    /// The file is read again just before writing: the daemon and the CLI
+    /// both generate secrets, so it may have changed since [`Secrets::load`].
+    /// Entries written meanwhile are kept (and a token another process has
+    /// just made for `name` is reused), and the new entry is added to the
+    /// file as it is, so the user's comments and layout survive.
     pub fn ensure(&mut self, name: &str) -> Result<SecretString, ConfigError> {
         if let Some(s) = self.get(name) {
             return Ok(s);
         }
+        let text = match std::fs::read_to_string(&self.path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(ConfigError::io(&self.path, e)),
+        };
+        for (k, v) in parse(&self.path, &text)?.secrets {
+            self.map.insert(k, SecretString::from(v));
+        }
+        if let Some(s) = self.get(name) {
+            return Ok(s);
+        }
+        let mut doc: toml_edit::DocumentMut = text.parse().map_err(|_| ConfigError::Parse {
+            path: self.path.clone(),
+            message: "cannot be edited".to_owned(),
+            span: None,
+        })?;
         let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).map_err(|e| ConfigError::Random(e.to_string()))?;
         let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let table = doc
+            .entry("secrets")
+            .or_insert_with(toml_edit::table)
+            .as_table_like_mut()
+            .ok_or_else(|| {
+                ConfigError::Invalid("`secrets` in secrets.toml is not a table".into())
+            })?;
+        table.insert(name, toml_edit::value(token.as_str()));
+        fsutil::atomic_write(&self.path, doc.to_string().as_bytes(), Some(0o600))?;
         let secret = SecretString::from(token);
         self.map.insert(name.to_owned(), secret.clone());
-        self.save()?;
         Ok(secret)
     }
 
@@ -101,23 +125,21 @@ impl Secrets {
     pub fn path(&self) -> &Path {
         &self.path
     }
+}
 
-    fn save(&self) -> Result<(), ConfigError> {
-        let file = SecretsFile {
-            secrets: self
-                .map
-                .iter()
-                .map(|(k, v)| (k.clone(), v.expose_secret().to_owned()))
-                .collect(),
-        };
-        let text = toml::to_string(&file).map_err(|e| ConfigError::Invalid(e.to_string()))?;
-        fsutil::atomic_write(&self.path, text.as_bytes(), Some(0o600))
-    }
+fn parse(path: &Path, text: &str) -> Result<SecretsFile, ConfigError> {
+    // Deliberately do not include the parser's source excerpt: it could echo secrets.
+    toml::from_str(text).map_err(|e| ConfigError::Parse {
+        path: path.to_owned(),
+        message: e.message().to_owned(),
+        span: None,
+    })
 }
 
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use secrecy::ExposeSecret as _;
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
@@ -152,6 +174,42 @@ mod tests {
         );
         let b = again.ensure("other").unwrap();
         assert_ne!(a.expose_secret(), b.expose_secret());
+    }
+
+    #[test]
+    fn ensure_keeps_entries_written_since_load_and_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::with_root(dir.path());
+        std::fs::write(
+            paths.secrets_file(),
+            "# my keys\n[secrets]\nprowlarr = \"abc\" # from the web UI\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(paths.secrets_file(), std::fs::Permissions::from_mode(0o600))
+            .unwrap();
+        // Two processes load the file, then each generates a different secret.
+        let mut cli = Secrets::load(&paths).unwrap();
+        let mut daemon = Secrets::load(&paths).unwrap();
+        let web = daemon.ensure("web").unwrap();
+        let token = cli.ensure("daemon").unwrap();
+        // A secret the other process generated meanwhile is reused, not replaced.
+        assert_eq!(
+            cli.ensure("web").unwrap().expose_secret(),
+            web.expose_secret()
+        );
+        let text = std::fs::read_to_string(paths.secrets_file()).unwrap();
+        assert!(text.starts_with("# my keys\n"), "{text}");
+        assert!(
+            text.contains("prowlarr = \"abc\" # from the web UI"),
+            "{text}"
+        );
+        let all = Secrets::load(&paths).unwrap();
+        assert_eq!(all.get("web").unwrap().expose_secret(), web.expose_secret());
+        assert_eq!(
+            all.get("daemon").unwrap().expose_secret(),
+            token.expose_secret()
+        );
+        assert_eq!(all.get("prowlarr").unwrap().expose_secret(), "abc");
     }
 
     #[test]

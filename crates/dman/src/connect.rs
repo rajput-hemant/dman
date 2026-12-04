@@ -152,24 +152,45 @@ impl Ctx {
             .map_err(|e| self.connect_error(e, &url))
     }
 
-    /// Whether `e` means "nothing is listening" (as opposed to a bad token etc.).
+    /// Whether `e` means "nothing is listening" (as opposed to a bad token, a TLS
+    /// failure or a daemon that does not answer).
     pub fn is_not_running(e: &CliError) -> bool {
-        e.code == dman_proto::ErrorCode::Unreachable
+        e.not_running
     }
 
     fn connect_error(&self, e: ClientError, url: &Url) -> CliError {
+        let not_running = matches!(e, ClientError::NotListening(_));
         match e {
-            ClientError::Connect(detail) if self.is_local() => {
+            ClientError::NotListening(detail) if self.is_local() => {
                 tracing::debug!("connect failed: {detail}");
-                CliError::unreachable("daemon not running").with_hint("run `dman daemon start`")
+                let mut err = CliError::unreachable("daemon not running")
+                    .with_hint("run `dman daemon start`");
+                err.not_running = not_running;
+                err
             }
-            ClientError::Connect(detail) => {
-                CliError::unreachable(format!("cannot connect to daemon at {url}: {detail}"))
-                    .with_hint(format!(
-                        "check the URL of profile '{}' (`dman config get profiles.{}.daemon.url`) \
-                         and that the remote daemon is running",
-                        self.name, self.name
-                    ))
+            // Something answered at the local address but the connection still
+            // failed (TLS, timeout): a daemon may be running, so say why instead of
+            // claiming none is.
+            ClientError::Connect(detail) if self.is_local() => CliError::unreachable(format!(
+                "cannot connect to the local daemon at {url}: {detail}"
+            ))
+            .with_hint(format!(
+                "check `daemon.listen` and `daemon.tls` of profile '{}' (`dman config show`) \
+                 and the log at {}",
+                self.name,
+                self.paths.log_file().display()
+            )),
+            ClientError::NotListening(detail) | ClientError::Connect(detail) => {
+                let mut err = CliError::unreachable(format!(
+                    "cannot connect to daemon at {url}: {detail}"
+                ))
+                .with_hint(format!(
+                    "check the URL of profile '{}' (`dman config get profiles.{}.daemon.url`) \
+                             and that the remote daemon is running",
+                    self.name, self.name
+                ));
+                err.not_running = not_running;
+                err
             }
             other => other.into(),
         }
@@ -221,6 +242,31 @@ mod tests {
             ca: ca.map(str::to_owned),
             insecure_skip_verify: insecure,
         }
+    }
+
+    #[test]
+    fn only_a_refused_connection_means_not_running() {
+        let (c, _d) = ctx(Profile::default().daemon);
+        let url = Url::parse("wss://127.0.0.1:6801/api/v1/ws").unwrap();
+        let refused = c.connect_error(ClientError::NotListening("refused".into()), &url);
+        assert!(Ctx::is_not_running(&refused));
+        assert_eq!(refused.message, "daemon not running");
+        let tls = c.connect_error(
+            ClientError::Connect("certificate not trusted: NotValidForName".into()),
+            &url,
+        );
+        assert!(
+            !Ctx::is_not_running(&tls),
+            "a TLS failure must not spawn a daemon"
+        );
+        assert!(
+            tls.message.contains("certificate not trusted"),
+            "{}",
+            tls.message
+        );
+        assert_eq!(tls.exit, 3);
+        let timeout: CliError = ClientError::Timeout.into();
+        assert!(!Ctx::is_not_running(&timeout));
     }
 
     #[test]

@@ -22,6 +22,10 @@ pub struct CliError {
     pub exit: i32,
     /// The next step for the user, printed on its own line after the message.
     pub hint: Option<String>,
+    /// Set only when nothing is listening at a local daemon's address, so callers
+    /// may start one. Other connection failures (TLS, timeout) leave it false: a
+    /// daemon may be running there.
+    pub not_running: bool,
 }
 
 impl CliError {
@@ -31,6 +35,7 @@ impl CliError {
             message: message.into(),
             exit: code.exit_code(),
             hint: None,
+            not_running: false,
         }
     }
 
@@ -66,6 +71,7 @@ impl CliError {
             message: String::new(),
             exit: EXIT_INTERRUPTED,
             hint: None,
+            not_running: false,
         }
     }
 }
@@ -79,7 +85,10 @@ impl std::fmt::Display for CliError {
 /// The next step for a failed daemon call, where the error alone tells which.
 fn client_hint(e: &ClientError) -> Option<String> {
     Some(match e {
-        ClientError::Connect(_) => "start the daemon with `dman daemon start`".to_owned(),
+        ClientError::NotListening(_) => "start the daemon with `dman daemon start`".to_owned(),
+        ClientError::Connect(_) => {
+            "check the profile's daemon address and TLS settings (`dman config show`)".to_owned()
+        }
         ClientError::Disconnected | ClientError::Timeout => {
             "check the daemon with `dman daemon status` (restart: `dman daemon restart`), then retry"
                 .to_owned()
@@ -141,9 +150,10 @@ pub fn rpc_hint(r: &dman_proto::RpcError) -> Option<String> {
 impl From<ClientError> for CliError {
     fn from(e: ClientError) -> Self {
         let code = match &e {
-            ClientError::Connect(_) | ClientError::Disconnected | ClientError::Timeout => {
-                ErrorCode::Unreachable
-            }
+            ClientError::NotListening(_)
+            | ClientError::Connect(_)
+            | ClientError::Disconnected
+            | ClientError::Timeout => ErrorCode::Unreachable,
             ClientError::Unauthorized => ErrorCode::Unauthorized,
             ClientError::Rpc(r) => r.code,
             ClientError::IncompatibleVersion { .. } | ClientError::Protocol(_) => {
@@ -191,6 +201,7 @@ impl From<std::io::Error> for CliError {
                 message: String::new(),
                 exit: 0,
                 hint: None,
+                not_running: false,
             };
         }
         Self::general(e.to_string())
@@ -252,8 +263,10 @@ mod tests {
 
     #[test]
     fn daemon_errors_end_with_a_next_step() {
-        let e = CliError::from(ClientError::Connect("refused".into()));
+        let e = CliError::from(ClientError::NotListening("refused".into()));
         assert!(e.hint.unwrap().contains("dman daemon start"));
+        let e = CliError::from(ClientError::Connect("TLS error".into()));
+        assert!(e.hint.unwrap().contains("TLS settings"));
         let nf = ClientError::Rpc(dman_proto::RpcError::not_found("job 12"));
         let e = CliError::from(nf);
         assert_eq!(e.exit, 5);

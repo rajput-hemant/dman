@@ -297,7 +297,18 @@ async fn connect_refused_maps_to_unreachable() {
     drop(l);
     let url = Url::parse(&format!("ws://{addr}/api/v1/ws")).unwrap();
     let err = Client::connect(&url, secret(TOKEN), "t").await.unwrap_err();
-    assert!(matches!(err, ClientError::Connect(_)));
+    assert!(matches!(err, ClientError::NotListening(_)), "{err:?}");
+    assert_eq!(err.exit_code(), 3);
+}
+
+/// A failed TLS handshake means something is listening, so it must not read as
+/// "nothing is listening" (callers would spawn a second daemon).
+#[tokio::test]
+async fn tls_failure_is_not_not_listening() {
+    let fake = spawn_fake(API_VERSION).await;
+    let url = Url::parse(&format!("wss://{}/api/v1/ws", fake.addr)).unwrap();
+    let err = Client::connect(&url, secret(TOKEN), "t").await.unwrap_err();
+    assert!(matches!(err, ClientError::Connect(_)), "{err:?}");
     assert_eq!(err.exit_code(), 3);
 }
 

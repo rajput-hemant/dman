@@ -24,6 +24,10 @@ dman daemon status
 
 `dman daemon status` shows whether it runs and which engines it found.
 
+`daemon not running` means nothing accepts connections at the profile's address. Any other
+connection failure, such as a TLS error with `daemon.tls` set or a daemon that does not
+answer, is reported with its reason, and dman does not try to start a second daemon.
+
 ## A provider search fails
 
 - Every provider is off until you enable one: `dman providers enable nyaa`.

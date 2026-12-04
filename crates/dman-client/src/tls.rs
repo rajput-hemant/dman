@@ -158,8 +158,15 @@ fn find_rustls<'a>(e: &'a (dyn std::error::Error + 'static)) -> Option<&'a rustl
     None
 }
 
-/// Turns a WebSocket connect error into a [`ClientError::Connect`] with a readable message.
+/// Turns a WebSocket connect error into a [`ClientError`] with a readable message:
+/// [`ClientError::NotListening`] for a refused connection, [`ClientError::Connect`]
+/// for everything else.
 pub(crate) fn connect_error(e: &tokio_tungstenite::tungstenite::Error) -> ClientError {
+    if let tokio_tungstenite::tungstenite::Error::Io(io) = e
+        && io.kind() == std::io::ErrorKind::ConnectionRefused
+    {
+        return ClientError::NotListening(e.to_string());
+    }
     match find_rustls(e) {
         Some(rustls::Error::InvalidCertificate(c)) => ClientError::Connect(format!(
             "certificate not trusted: {c:?} (is the CA configured? see `ca` in the profile)"

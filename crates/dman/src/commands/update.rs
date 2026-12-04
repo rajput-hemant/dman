@@ -750,12 +750,16 @@ pub async fn run(ctx: &Ctx, args: &UpdateArgs) -> Result<i32, CliError> {
             old.display()
         ));
     }
-    if args.yes || confirm("restart the daemon now (`dman daemon restart`)?") {
-        if !run_command(&exe, &["daemon", "restart"])? {
-            say("daemon restart failed; run `dman daemon restart` yourself".into());
+    // Only a local daemon that is running now needs the new binary; `restart`
+    // would start one that was not running, and cannot reach a remote one.
+    if ctx.is_local() && ctx.connect().await.is_ok() {
+        if args.yes || confirm("restart the daemon now (`dman daemon restart`)?") {
+            if !run_command(&exe, &["--profile", &ctx.name, "daemon", "restart"])? {
+                say("daemon restart failed; run `dman daemon restart` yourself".into());
+            }
+        } else {
+            say("restart the daemon to use the new version: dman daemon restart".into());
         }
-    } else {
-        say("restart the daemon to use the new version: dman daemon restart".into());
     }
     done(true)
 }

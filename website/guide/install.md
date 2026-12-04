@@ -37,7 +37,9 @@ Archives for five targets are on the
 
 Installs made with an installer update themselves with `dman update`; for the other methods it
 prints the package manager's command. `dman update --check` shows the installed and the latest
-version. To be told about new releases, set `check = true` under `[update]` in `config.toml`:
+version. After a self-update, dman offers to restart the local daemon only if one is running
+(`--yes` restarts it without asking); it never starts a daemon that was not running. To be told
+about new releases, set `check = true` under `[update]` in `config.toml`:
 commands then print a one-line notice when one exists, looking it up at most once a day. It is
 off by default, and dman then never contacts the network for updates on its own.
 

@@ -39,6 +39,8 @@ const PREVIEW_TIMEOUT_SECS: u32 = 120;
 
 /// How long the yt-dlp availability read from `engine.status` is reused.
 const VIDEO_CACHE: Duration = Duration::from_secs(10);
+/// Links the paste box takes at once (a bound on one request's work).
+const MAX_PASTED_LINKS: usize = 200;
 
 /// The video options are shown when `engine.status` lists an available yt-dlp
 /// (cached for up to 10 s); an unreadable status hides them.
@@ -208,7 +210,14 @@ fn parse_add(st: &AppState, p: &Pairs, video_ok: bool) -> Parsed {
     // The paste box has no "video" checkbox: known video sites (an offline
     // heuristic, as in the CLI and TUI) go to yt-dlp.
     let detect = video_ok && !as_video && p.str("from") == "downloads";
-    for line in values.uris.split_whitespace().take(200) {
+    let pasted = values.uris.split_whitespace().count();
+    if pasted > MAX_PASTED_LINKS {
+        errors.uris = Some(format!(
+            "{pasted} links pasted; at most {MAX_PASTED_LINKS} can be added at once. \
+             Add them in parts, or use `dman add -i FILE` for a long list."
+        ));
+    }
+    for line in values.uris.split_whitespace().take(MAX_PASTED_LINKS) {
         if skip_uri.as_deref() == Some(line) {
             continue;
         }

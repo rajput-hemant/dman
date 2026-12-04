@@ -1272,6 +1272,16 @@ async fn paste_box_adds_and_returns_the_highlighted_table() {
     assert!(r.body.contains("is not a link"));
     assert_eq!(r.headers["hx-retarget"], "#toasts");
     assert_eq!(fake.calls("jobs.add").len(), 1);
+    // More links than one paste takes: refused with the limit, not cut short.
+    let many: Vec<String> = (0..201).map(|i| format!("https://e.org/{i}.iso")).collect();
+    let body = format!("uris={}", many.join("%0A"));
+    let r = send(&app, hx(post_form("/add", &t, &body), "jobs")).await;
+    assert!(
+        r.body.contains("201 links pasted; at most 200"),
+        "{}",
+        r.body
+    );
+    assert_eq!(fake.calls("jobs.add").len(), 1);
     // The redirect target highlights the new job and toasts.
     let r = send(&app, get("/?added=1")).await;
     assert!(

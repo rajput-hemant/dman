@@ -341,6 +341,56 @@ impl DuplicateInfo {
     }
 }
 
+/// A link the engines download, as told by [`classify_link`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkKind {
+    /// `magnet:` with a BitTorrent info hash.
+    Magnet,
+    Http,
+    Https,
+    Ftp,
+    Sftp,
+}
+
+/// What kind of link `s` is, so every client accepts and refuses the same text.
+/// `None` when `s` does not look like a link at all (no `magnet:` and no
+/// `scheme://`, e.g. a file path); `Some(Err(reason))` for a link the engines
+/// cannot download: a magnet without an info hash, another scheme, or no host.
+pub fn classify_link(s: &str) -> Option<Result<LinkKind, &'static str>> {
+    let t = s.trim();
+    let lower = t.to_ascii_lowercase();
+    if lower.starts_with("magnet:") {
+        return Some(
+            if lower.contains("xt=urn:btih:") || lower.contains("xt=urn:btmh:") {
+                Ok(LinkKind::Magnet)
+            } else {
+                Err("magnet without xt=urn:btih")
+            },
+        );
+    }
+    let (scheme, rest) = lower.split_once("://")?;
+    let scheme_ok = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+    if !scheme_ok {
+        return None;
+    }
+    let kind = match scheme {
+        "http" => LinkKind::Http,
+        "https" => LinkKind::Https,
+        "ftp" => LinkKind::Ftp,
+        "sftp" => LinkKind::Sftp,
+        _ => return Some(Err("scheme not supported")),
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    if host.is_empty() || host.starts_with(':') {
+        return Some(Err("incomplete URL"));
+    }
+    Some(Ok(kind))
+}
+
 /// Whether `s` is an http(s) URL whose path ends in `.torrent` (query and
 /// fragment ignored). The daemon fetches such a file itself, so it becomes a
 /// torrent job with a file list, like an uploaded `.torrent`.
@@ -659,6 +709,24 @@ mod tests {
             queue_position: None,
             error: None,
         }
+    }
+
+    #[test]
+    fn links_are_classified_once_for_every_client() {
+        let ok = |s| classify_link(s).and_then(Result::ok);
+        let why = |s| classify_link(s).and_then(Result::err);
+        assert_eq!(ok("magnet:?xt=urn:btih:abc&dn=x"), Some(LinkKind::Magnet));
+        assert_eq!(ok("HTTPS://e.org/a.iso"), Some(LinkKind::Https));
+        assert_eq!(ok("ftp://user@host/f"), Some(LinkKind::Ftp));
+        assert_eq!(ok("sftp://h:22/f"), Some(LinkKind::Sftp));
+        assert_eq!(why("magnet:?dn=nohash"), Some("magnet without xt=urn:btih"));
+        assert_eq!(why("file:///etc/passwd"), Some("scheme not supported"));
+        assert_eq!(why("htp://e.org/x"), Some("scheme not supported"));
+        assert_eq!(why("http://"), Some("incomplete URL"));
+        assert_eq!(why("http:///path"), Some("incomplete URL"));
+        assert_eq!(classify_link("./movie.torrent"), None);
+        assert_eq!(classify_link("ubuntu"), None);
+        assert_eq!(classify_link("C:\\x://y"), None);
     }
 
     #[test]

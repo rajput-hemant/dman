@@ -62,17 +62,9 @@ pub async fn read() -> Result<String, CliError> {
 /// with a host.
 pub fn is_link(s: &str) -> bool {
     let t = s.trim();
-    if t.contains(char::is_whitespace) || t.is_empty() {
-        return false;
-    }
-    let lower = t.to_ascii_lowercase();
-    if lower.starts_with("magnet:?") {
-        return lower.contains("xt=urn:btih:") || lower.contains("xt=urn:btmh:");
-    }
-    url::Url::parse(t).is_ok_and(|u| {
-        matches!(u.scheme(), "http" | "https" | "ftp" | "sftp")
-            && u.host_str().is_some_and(|h| !h.is_empty())
-    })
+    !t.is_empty()
+        && !t.contains(char::is_whitespace)
+        && matches!(dman_proto::classify_link(t), Some(Ok(_)))
 }
 
 /// The links in clipboard text (one per line), or `None` when any non-blank

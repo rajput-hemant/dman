@@ -1321,7 +1321,7 @@ async fn seed_checkbox_sets_the_seed_option() {
     assert!(send(&app, get("/add")).await.body.contains("name=\"seed\""));
     send(
         &app,
-        post_form("/add", &t, "uris=magnet%3A%3Fxt%3Dabc&seed=1"),
+        post_form("/add", &t, "uris=magnet%3A%3Fxt%3Durn%3Abtih%3Aabc&seed=1"),
     )
     .await;
     assert_eq!(fake.calls("jobs.add")[0]["options"], json!({"seed": true}));

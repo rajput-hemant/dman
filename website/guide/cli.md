@@ -41,6 +41,11 @@ dman add --mirror https://a.example/f.zip https://b.example/f.zip
 dman add --clipboard
 ```
 
+Every client accepts the same links: magnet links with an info hash (`xt=urn:btih:` or
+`xt=urn:btmh:`) and `http`, `https`, `ftp` and `sftp` URLs with a host. Anything else that
+looks like a link, such as `file://` or a mistyped scheme, is refused before it reaches the
+daemon, with the reason.
+
 Video URLs ask for a quality in a terminal; pick it up front with flags instead:
 
 ```bash

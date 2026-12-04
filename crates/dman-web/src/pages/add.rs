@@ -148,14 +148,17 @@ pub async fn add_form(
     .await
 }
 
-/// Links the add form accepts: magnets and the schemes the engines download. Anything
-/// else (`file:`, `javascript:`, ...) is refused before it reaches the daemon.
-fn looks_like_link(s: &str) -> bool {
-    let l = s.to_ascii_lowercase();
-    l.starts_with("magnet:?")
-        || ["http://", "https://", "ftp://", "sftp://"]
-            .iter()
-            .any(|p| l.starts_with(p))
+/// Why the add form refuses `s`, or `None` for a link it accepts: magnets and the
+/// schemes the engines download, by the rules every client shares. Anything else
+/// (`file:`, `javascript:`, ...) is refused before it reaches the daemon.
+fn link_problem(s: &str) -> Option<String> {
+    match dman_proto::classify_link(s) {
+        Some(Ok(_)) => None,
+        Some(Err(why)) => Some(format!("\u{201c}{s}\u{201d} cannot be added: {why}.")),
+        None => Some(format!(
+            "\u{201c}{s}\u{201d} is not a link. Links start with magnet:?, http://, https://, ftp:// or sftp://."
+        )),
+    }
 }
 
 /// A parsed add request: sources with a label each (for error messages).
@@ -221,10 +224,8 @@ fn parse_add(st: &AppState, p: &Pairs, video_ok: bool) -> Parsed {
         if skip_uri.as_deref() == Some(line) {
             continue;
         }
-        if !looks_like_link(line) {
-            errors.uris = Some(format!(
-                "\u{201c}{line}\u{201d} is not a link. Links start with magnet:?, http://, https://, ftp:// or sftp://."
-            ));
+        if let Some(problem) = link_problem(line) {
+            errors.uris = Some(problem);
             continue;
         }
         let is_video = as_video

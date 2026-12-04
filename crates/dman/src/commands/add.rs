@@ -211,6 +211,14 @@ pub fn build_sources(
     let mut detected = Vec::new();
     for input in inputs {
         let kind = classify(input);
+        // A link the engines cannot download is refused here, with the same
+        // reason the TUI and the web UI give, instead of failing in the daemon.
+        if kind == Kind::Uri
+            && let Some(Err(why)) = dman_proto::classify_link(input)
+        {
+            return Err(CliError::invalid(format!("cannot add '{input}': {why}"))
+                .with_hint("dman downloads magnet links and http(s), ftp and sftp URLs"));
+        }
         if kind == Kind::Uri
             && let Some(auto) = wants_video(input, mode)
         {

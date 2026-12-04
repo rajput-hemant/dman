@@ -80,29 +80,20 @@ impl Kind {
 
 /// Classify one token (no whitespace handling).
 pub fn classify(token: &str) -> Kind {
+    use dman_proto::LinkKind;
     let t = token.trim();
+    // Links follow the rules shared by every client.
+    if let Some(link) = dman_proto::classify_link(t) {
+        return match link {
+            Ok(LinkKind::Magnet) => Kind::Magnet,
+            Ok(LinkKind::Http) => Kind::Http,
+            Ok(LinkKind::Https) => Kind::Https,
+            Ok(LinkKind::Ftp) => Kind::Ftp,
+            Ok(LinkKind::Sftp) => Kind::Sftp,
+            Err(why) => Kind::Unsupported(why),
+        };
+    }
     let lower = t.to_ascii_lowercase();
-    if lower.starts_with("magnet:") {
-        return if lower.contains("xt=urn:btih:") || lower.contains("xt=urn:btmh:") {
-            Kind::Magnet
-        } else {
-            Kind::Unsupported("magnet without xt=urn:btih")
-        };
-    }
-    if let Some((scheme, rest)) = lower.split_once("://") {
-        let kind = match scheme {
-            "http" => Kind::Http,
-            "https" => Kind::Https,
-            "ftp" => Kind::Ftp,
-            "sftp" => Kind::Sftp,
-            _ => return Kind::Unsupported("scheme not supported"),
-        };
-        return if rest.is_empty() || rest.starts_with('/') {
-            Kind::Unsupported("incomplete URL")
-        } else {
-            kind
-        };
-    }
     if lower.ends_with(".torrent") {
         Kind::TorrentFile
     } else if lower.ends_with(".metalink") || lower.ends_with(".meta4") {

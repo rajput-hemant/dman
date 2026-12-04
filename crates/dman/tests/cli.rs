@@ -386,6 +386,24 @@ fn typos_suggest_a_close_match() {
     );
 }
 
+/// Links the engines cannot download are refused before connecting, with the
+/// same reasons the TUI and the web UI give.
+#[test]
+fn add_refuses_unsupported_links_up_front() {
+    let dir = config_dir();
+    for (link, why) in [
+        ("htp://example.org/a.iso", "scheme not supported"),
+        ("magnet:?dn=nohash", "magnet without xt=urn:btih"),
+        ("https://", "incomplete URL"),
+    ] {
+        dman(&dir)
+            .args(["add", link])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains(why));
+    }
+}
+
 /// Error text can quote outside input; escape sequences in it must not reach
 /// the terminal.
 #[test]

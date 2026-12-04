@@ -35,7 +35,11 @@ const PACMAN_NAMES: [&str; 3] = ["dman-bin", "dman", "dman-git"];
 const CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
 const CACHE_FILE: &str = "update-check.json";
 const NOTICE_TIMEOUT: Duration = Duration::from_secs(3);
-const UPDATE_TIMEOUT: Duration = Duration::from_secs(60);
+/// `dman update` downloads the whole release archive, which on a slow link
+/// takes minutes, so it has no total deadline: only connecting and each read
+/// (a stalled transfer) are bounded.
+const UPDATE_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+const UPDATE_STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How this binary got onto the machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -376,10 +380,23 @@ fn api_base() -> String {
 }
 
 fn http_client(timeout: Duration) -> Result<reqwest::Client, CliError> {
+    build_client(reqwest::Client::builder().timeout(timeout))
+}
+
+/// The client of `dman update` itself: no total deadline (see
+/// [`UPDATE_STALL_TIMEOUT`]).
+fn transfer_client() -> Result<reqwest::Client, CliError> {
+    build_client(
+        reqwest::Client::builder()
+            .connect_timeout(UPDATE_CONNECT_TIMEOUT)
+            .read_timeout(UPDATE_STALL_TIMEOUT),
+    )
+}
+
+fn build_client(builder: reqwest::ClientBuilder) -> Result<reqwest::Client, CliError> {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    reqwest::Client::builder()
+    builder
         .user_agent(concat!("dman/", env!("CARGO_PKG_VERSION")))
-        .timeout(timeout)
         .build()
         .map_err(|e| CliError::general(format!("cannot create HTTP client: {e}")))
 }
@@ -647,7 +664,7 @@ pub async fn run(ctx: &Ctx, args: &UpdateArgs) -> Result<i32, CliError> {
     let current = Version::parse(env!("CARGO_PKG_VERSION"))
         .map_err(|e| CliError::general(format!("own version is not semver: {e}")))?;
     let (method, exe) = detect_current();
-    let client = http_client(UPDATE_TIMEOUT)?;
+    let client = transfer_client()?;
     let release = fetch_release(&client, &api_base()).await?;
     let latest = parse_version(&release.tag_name).ok_or_else(|| {
         CliError::general(format!("unexpected release tag `{}`", release.tag_name))
